@@ -12,6 +12,8 @@
  */
 
 import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import { HubPageHeader } from "@/components/brand/HubPageHeader";
 import { CompanyTable } from "@/components/companies/CompanyTable";
 import { MinerEtfTable } from "@/components/companies/MinerEtfTable";
@@ -41,13 +43,33 @@ export default async function GoldCompaniesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const tier = parseTier((await searchParams).tier);
+  const params = await searchParams;
+  const tier = parseTier(params.tier);
+
+  // Royalty comps live on /gold/royalties (bookmark-friendly redirect).
+  if (tier === "royalty") {
+    redirect("/gold/royalties");
+  }
+
   const [spot, refreshed] = await Promise.all([getGoldSpotUsd(), getRefreshTimes()]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10">
       <div className="space-y-6">
-        <HubPageHeader slug="gold" eyebrow="Gold hub" title="Gold companies" intro={<p>{COMPANIES_INTRO}</p>} />
+        <HubPageHeader
+          slug="gold"
+          eyebrow="Gold hub"
+          title="Gold companies"
+          intro={
+            <p>
+              {COMPANIES_INTRO}{" "}
+              <Link href="/gold/royalties" className="underline underline-offset-2 hover:text-accent-fg">
+                Royalty & streaming page
+              </Link>
+              .
+            </p>
+          }
+        />
         <TierTabs current={tier} />
         {spot && (
           <p className="text-sm text-muted">

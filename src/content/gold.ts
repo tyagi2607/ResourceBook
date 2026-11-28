@@ -240,7 +240,7 @@ export const REPORTED_VS_SPOT_NOTE =
 
 export const TIER_TABS: { id: string; label: string; href: string }[] = [
   { id: "all", label: "All", href: "/gold/companies" },
-  { id: "royalty", label: "Royalty & Streaming", href: "/gold/companies?tier=royalty" },
+  { id: "royalty", label: "Royalty & Streaming", href: "/gold/royalties" },
   { id: "producer", label: "Producers", href: "/gold/companies?tier=producer" },
   { id: "developer", label: "Developers", href: "/gold/companies?tier=developer" },
   { id: "explorer", label: "Explorers", href: "/gold/companies?tier=explorer" },

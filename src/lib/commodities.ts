@@ -76,6 +76,11 @@ export const GOLD_NAV_LINKS: NavLink[] = [
     label: "Companies (Equities & Miner ETFs)",
     description: "Lassonde curve screener plus miner ETFs",
   },
+  {
+    href: "/gold/royalties",
+    label: "Royalties (Royalty & Streaming)",
+    description: "Seniors and Elemental — GEOs, costs, and beginner guide",
+  },
 ];
 
 /** Helper: look up a commodity by URL slug (e.g. "silver"). */

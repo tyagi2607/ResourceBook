@@ -181,7 +181,7 @@ export default async function GoldOverviewPage() {
       </Section>
 
       <Section title="Ways to own gold" intro="Pick your spot on the risk curve.">
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-3">
           <PathwayCard
             href="/gold/physical"
             title="Physical metal"
@@ -194,11 +194,17 @@ export default async function GoldOverviewPage() {
           <PathwayCard
             href="/gold/companies"
             title="Mining companies"
-            body="Royalty companies, producers, developers, and explorers, plus miner ETFs for diversified exposure."
+            body="Producers, developers, and explorers, plus miner ETFs for diversified exposure."
             stats={[
               `${data.counts.companies} companies`,
               `${data.counts.minerEtfs} miner ETFs`,
             ]}
+          />
+          <PathwayCard
+            href="/gold/royalties"
+            title="Royalty & streaming"
+            body="Own mine cash flow without operating a mine — Franco-Nevada, Wheaton, Royal Gold, OR, and Elemental."
+            stats={["5 names", "Beginner guide"]}
           />
         </div>
       </Section>
