@@ -83,9 +83,10 @@ export default async function GoldRoyaltiesPage() {
           ]}
         >
           <p>
-            P/NAV cells on detail pages stay blank until ResourceBook seeds royalty NAV models. Cash cost /
-            GEO is disclosed only for Franco-Nevada and Wheaton; Royal Gold and OR use cost-of-sales proxies;
-            Elemental does not disclose a unit cash cost.
+            Dual P/NAV uses the same after-tax DCF engine as producers (royalty_proxy_v1): GEO volume × cash
+            cost per GEO, synthetic 20-year life where reserves are not filed as Moz. Cash cost / GEO is
+            disclosed for Franco-Nevada and Wheaton; Royal Gold and OR use cost-of-sales proxies; Elemental
+            seeds near-zero cash cost (royalty-heavy book).
           </p>
         </SourceNote>
       </Section>

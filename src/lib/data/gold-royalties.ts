@@ -1,5 +1,5 @@
 /**
- * gold-royalties.ts — curated royalty profiles + optional live Yahoo quotes from companies.
+ * gold-royalties.ts — curated royalty profiles + live quotes / dual P/NAV from companies.
  */
 
 import {
@@ -30,22 +30,47 @@ export type RoyaltyScreenerRow = RoyaltyProfile & {
   liveChangePct: number | null;
   liveMarketCap: number | null;
   currency: string;
+  /** Live dual P/NAV from companies (royalty_proxy_v1) when computed. */
+  livePnavBaseline: number | null;
+  livePnavClose: number | null;
+  liveNavBaselineMusd: number | null;
+  liveNavCloseMusd: number | null;
+  liveNavMethod: string | null;
+  liveGoldBaselineUsd: number | null;
+  liveGoldCloseUsd: number | null;
 };
 
-type LiveQuote = {
+type LiveRoyalty = {
   price: number | null;
   changePct: number | null;
   marketCap: number | null;
   currency: string;
+  pnavBaseline: number | null;
+  pnavClose: number | null;
+  navBaselineMusd: number | null;
+  navCloseMusd: number | null;
+  navMethod: string | null;
+  goldBaselineUsd: number | null;
+  goldCloseUsd: number | null;
 };
 
-async function liveQuotesBySymbol(): Promise<Map<string, LiveQuote>> {
-  const map = new Map<string, LiveQuote>();
-  const rows = await safely("royalty live quotes", async (supabase) =>
+function num(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+async function liveBySymbol(): Promise<Map<string, LiveRoyalty>> {
+  const map = new Map<string, LiveRoyalty>();
+  const rows = await safely("royalty live quotes + nav", async (supabase) =>
     rowsOf(
       await supabase
         .from("companies")
-        .select("symbol, market_price, change_pct, market_cap, currency")
+        .select(
+          "symbol, market_price, change_pct, market_cap, currency, " +
+            "pnav_baseline, pnav_close, nav_baseline_musd, nav_close_musd, " +
+            "nav_method, gold_baseline_usd, gold_close_usd",
+        )
         .in("symbol", ["FNV", "WPM", "RGLD", "OR", "ELE"])
         .eq("is_active", true),
     ),
@@ -53,27 +78,49 @@ async function liveQuotesBySymbol(): Promise<Map<string, LiveQuote>> {
   if (!rows) return map;
   for (const row of rows) {
     map.set(String(row.symbol), {
-      price: row.market_price != null ? Number(row.market_price) : null,
-      changePct: row.change_pct != null ? Number(row.change_pct) : null,
-      marketCap: row.market_cap != null ? Number(row.market_cap) : null,
+      price: num(row.market_price),
+      changePct: num(row.change_pct),
+      marketCap: num(row.market_cap),
       currency: (row.currency as string) ?? "USD",
+      pnavBaseline: num(row.pnav_baseline),
+      pnavClose: num(row.pnav_close),
+      navBaselineMusd: num(row.nav_baseline_musd),
+      navCloseMusd: num(row.nav_close_musd),
+      navMethod: (row.nav_method as string) ?? null,
+      goldBaselineUsd: num(row.gold_baseline_usd),
+      goldCloseUsd: num(row.gold_close_usd),
     });
   }
   return map;
 }
 
+function mergeProfile(profile: RoyaltyProfile, live: LiveRoyalty | undefined): RoyaltyScreenerRow {
+  const hasLiveNav = live?.pnavClose != null || live?.pnavBaseline != null;
+  return {
+    ...profile,
+    livePrice: live?.price ?? profile.priceUsd,
+    liveChangePct: live?.changePct ?? null,
+    liveMarketCap: live?.marketCap ?? profile.marketCapUsd,
+    currency: live?.currency ?? "USD",
+    livePnavBaseline: live?.pnavBaseline ?? null,
+    livePnavClose: live?.pnavClose ?? null,
+    liveNavBaselineMusd: live?.navBaselineMusd ?? null,
+    liveNavCloseMusd: live?.navCloseMusd ?? null,
+    liveNavMethod: live?.navMethod ?? null,
+    liveGoldBaselineUsd: live?.goldBaselineUsd ?? null,
+    liveGoldCloseUsd: live?.goldCloseUsd ?? null,
+    // Prefer live dual P/NAV when the NAV job has written royalty_proxy_v1.
+    pnavSpot: live?.pnavClose ?? profile.pnavSpot,
+    pnav3y: live?.pnavBaseline ?? profile.pnav3y,
+    pnavNote: hasLiveNav
+      ? `ResourceBook ${live?.navMethod ?? "royalty_proxy_v1"} — GEO × cash cost, after-tax DCF at 5%, dual gold decks.`
+      : profile.pnavNote,
+  };
+}
+
 export async function getRoyaltyScreenerRows(): Promise<RoyaltyScreenerRow[]> {
-  const quotes = await liveQuotesBySymbol();
-  return ROYALTY_PROFILES.map((profile) => {
-    const live = quotes.get(profile.symbol);
-    return {
-      ...profile,
-      livePrice: live?.price ?? profile.priceUsd,
-      liveChangePct: live?.changePct ?? null,
-      liveMarketCap: live?.marketCap ?? profile.marketCapUsd,
-      currency: live?.currency ?? "USD",
-    };
-  });
+  const live = await liveBySymbol();
+  return ROYALTY_PROFILES.map((profile) => mergeProfile(profile, live.get(profile.symbol)));
 }
 
 export async function getRoyaltyProfile(symbol: string): Promise<RoyaltyScreenerRow | null> {

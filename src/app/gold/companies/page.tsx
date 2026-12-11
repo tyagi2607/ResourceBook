@@ -103,11 +103,29 @@ async function EquitySection({
   // All + Producers show cost/reserve columns (blanks sort last for non-producers on All).
   const showProducerMetrics = tier === "all" || tier === "producer";
   const showDeveloperMetrics = tier === "developer";
+  const showExplorerMetrics = tier === "explorer";
 
   return (
     <Section
       title={tier === "all" ? "Equities" : "Companies"}
-      intro="Click a column to sort. Open a ticker for dual P/NAV, mines, and sources. Peer fundamentals marked provisional until Gemini/filings replace them."
+      intro={
+        tier === "all" ? (
+          <>
+            Click a column to sort. All shows producers, developers, and explorers — royalty &amp;
+            streaming names have their own comps table on the{" "}
+            <Link href="/gold/royalties" className="underline underline-offset-2 hover:text-accent-fg">
+              Royalty &amp; Streaming
+            </Link>{" "}
+            tab. Use the Developers / Explorers tabs for study P/NAV and EV/oz screens.
+          </>
+        ) : tier === "developer" ? (
+          "Dual P/NAV at ResourceBook gold decks, filed study NPV for reference, and EV per P&P ounce. Open a ticker for the full valuation bridge."
+        ) : tier === "explorer" ? (
+          "Explorers screen on EV per Measured + Indicated ounce, cash runway, and the latest assay note — not a producing-asset NAV."
+        ) : (
+          "Click a column to sort. Open a ticker for dual P/NAV, mines, and sources. Peer fundamentals marked provisional until Gemini/filings replace them."
+        )
+      }
     >
       {companies === null ? (
         <Unavailable what="Company data" />
@@ -119,6 +137,7 @@ async function EquitySection({
           showTier={tier === "all"}
           showProducerMetrics={showProducerMetrics}
           showDeveloperMetrics={showDeveloperMetrics}
+          showExplorerMetrics={showExplorerMetrics}
         />
       )}
       <SourceNote

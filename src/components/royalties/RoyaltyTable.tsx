@@ -12,8 +12,26 @@ function formatMultiple(value: number | null, digits = 1): string {
 }
 
 export function RoyaltyTable({ rows }: { rows: RoyaltyScreenerRow[] }) {
+  const hasDualNav = rows.some((r) => r.livePnavClose != null || r.livePnavBaseline != null);
+
   const columns: Column[] = [
     { key: "ticker", label: "Ticker" },
+    ...(hasDualNav
+      ? [
+          {
+            key: "pnavBaseline",
+            label: "P/NAV @ 3y",
+            align: "right" as const,
+            hint: ROYALTY_METRIC_HINTS.pnavBaseline,
+          },
+          {
+            key: "pnavClose",
+            label: "P/NAV @ close",
+            align: "right" as const,
+            hint: ROYALTY_METRIC_HINTS.pnavClose,
+          },
+        ]
+      : []),
     {
       key: "evEbitda",
       label: "EV/EBITDA",
@@ -64,6 +82,14 @@ export function RoyaltyTable({ rows }: { rows: RoyaltyScreenerRow[] }) {
         sub: row.comparabilityNote ? `${row.name} · step-up flag` : row.name,
         href: `/gold/royalties/${encodeURIComponent(row.symbol)}`,
         sort: row.ticker,
+      },
+      pnavBaseline: {
+        text: formatMultiple(row.livePnavBaseline ?? row.pnav3y, 2),
+        sort: row.livePnavBaseline ?? row.pnav3y,
+      },
+      pnavClose: {
+        text: formatMultiple(row.livePnavClose ?? row.pnavSpot, 2),
+        sort: row.livePnavClose ?? row.pnavSpot,
       },
       evEbitda: { text: formatMultiple(row.evEbitda), sort: row.evEbitda },
       pFcf: {
@@ -120,7 +146,10 @@ export function RoyaltyTable({ rows }: { rows: RoyaltyScreenerRow[] }) {
     <DataTable
       columns={columns}
       rows={tableRows}
-      defaultSort={{ key: "mcap", direction: "desc" }}
+      defaultSort={{
+        key: hasDualNav ? "pnavClose" : "mcap",
+        direction: hasDualNav ? "asc" : "desc",
+      }}
       caption="Gold royalty and streaming companies"
     />
   );

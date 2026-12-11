@@ -166,14 +166,30 @@ function ValuationPanel({ profile }: { profile: RoyaltyScreenerRow }) {
           </thead>
           <tbody>
             <ValRow
-              label="P/NAV @ spot"
-              value={profile.pnavSpot != null ? `${formatNumber(profile.pnavSpot, 2)}x` : EMPTY}
-              note={profile.pnavNote}
+              label="P/NAV @ close"
+              value={
+                (profile.livePnavClose ?? profile.pnavSpot) != null
+                  ? `${formatNumber(profile.livePnavClose ?? profile.pnavSpot, 2)}x`
+                  : EMPTY
+              }
+              note={
+                profile.liveNavCloseMusd != null
+                  ? `NAV $${formatNumber(profile.liveNavCloseMusd, 0)}M @ gold $${formatNumber(profile.liveGoldCloseUsd, 0)}. ${profile.pnavNote}`
+                  : profile.pnavNote
+              }
             />
             <ValRow
               label="P/NAV @ 3y avg"
-              value={profile.pnav3y != null ? `${formatNumber(profile.pnav3y, 2)}x` : EMPTY}
-              note="Same NAV engine as producers — not wired for royalties yet."
+              value={
+                (profile.livePnavBaseline ?? profile.pnav3y) != null
+                  ? `${formatNumber(profile.livePnavBaseline ?? profile.pnav3y, 2)}x`
+                  : EMPTY
+              }
+              note={
+                profile.liveNavBaselineMusd != null
+                  ? `NAV $${formatNumber(profile.liveNavBaselineMusd, 0)}M @ 3y gold $${formatNumber(profile.liveGoldBaselineUsd, 0)}. Same GEO × cash-cost proxy as producers.`
+                  : "Same GEO × cash-cost proxy as producers when NAV is computed."
+              }
             />
             <ValRow
               label="EV / EBITDA"
@@ -237,8 +253,9 @@ function ValuationPanel({ profile }: { profile: RoyaltyScreenerRow }) {
         </table>
       </div>
       <p className="text-xs text-muted">
-        Multiples are educational snapshots. Prefer filings for GEOs and costs; producer P/NAV stays on
-        the Companies page until royalty NAV ships.
+        Dual P/NAV uses ResourceBook royalty_proxy_v1 (GEO → production, cash cost/GEO → AISC, synthetic
+        reserve life where noted). Market multiples are educational snapshots — prefer filings for GEOs
+        and costs.
       </p>
     </div>
   );

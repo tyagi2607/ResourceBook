@@ -233,7 +233,7 @@ export const DEALER_NOTE =
  * ========================================================================= */
 
 export const COMPANIES_INTRO =
-  "Gold equities along the Lassonde curve — royalties, producers, developers, and explorers — plus miner ETFs for sector exposure. Open a ticker for mines, management, and how costs look at the company's gold-price assumption versus today's spot.";
+  "Gold equities along the Lassonde curve — royalties, producers, developers, and explorers — plus miner ETFs for sector exposure. Royalty & streaming use a dedicated comps table; producers open to mines, dual P/NAV, and reported-vs-spot costs.";
 
 export const REPORTED_VS_SPOT_NOTE =
   "Companies report AISC and often illustrate margins or NAV at a planning gold price. We store that assumption. Spot margin uses our latest gold futures close; assumption margin uses the company's price. We do not re-run a full NAV at spot yet.";
@@ -295,10 +295,31 @@ export const COMPANY_COLUMN_HINTS = {
   nav: "Computed NAV (million USD): sum of mine NPVs after flat 30% tax + cash − debt.",
   pnavBaseline: "Market cap ÷ NAV at the trailing 3-year average gold close (GC=F).",
   pnavClose: "Market cap ÷ NAV at yesterday's gold futures close. After-tax mine DCF at 5%.",
+  studyNpv: "Filed technical-report after-tax NPV (usually at 5%), at the study gold price.",
+  studyGold: "Gold price assumed in the filed study NPV.",
+  evOzPp: "Enterprise value ÷ P&P gold ounces. Cross-check for developers.",
+  evOzMi: "Enterprise value ÷ Measured + Indicated gold ounces. Primary explorer screen.",
+  resourcesMi: "Measured + Indicated gold resources, million ounces.",
+  resourcesInf: "Inferred gold resources, million ounces (lower confidence).",
+  runway: "Months of cash at recent burn — explorers need runway to the next catalyst.",
+};
+
+/** Stage haircuts for optional risked P/NAV (educational; headline stays unrisked). */
+export const DEVELOPER_STAGE_RISK: Record<string, number> = {
+  PEA: 0.3,
+  PFS: 0.5,
+  FS: 0.7,
+  Construction: 0.85,
 };
 
 export const NAV_SCREENER_NOTE =
-  "Baseline = trailing 3-year average GC=F close. Close = latest daily gold close. NAV = sum of mine NPVs (5% discount, flat 30% tax) + cash − debt. Peer producers without mine breakouts use a company-level proxy (marked Provisional).";
+  "Baseline = trailing 3-year average GC=F close. Close = latest daily gold close. NAV = sum of mine NPVs (5% discount, flat 30% tax) + cash − debt. Peer producers without mine breakouts use a company-level proxy (marked Provisional). Developers use the same dual decks from study production and AISC, minus remaining initial capex.";
 
 export const VALUATION_METHOD_NOTE =
   "Simple producing-asset DCF: after-tax cash flow = (gold − AISC) × production × (1 − 30% tax), flat over reserve life, discounted at 5%. No sustaining capex, closure, inflation, or country tax table yet. Mine AISC blanks use company consolidated AISC.";
+
+export const DEVELOPER_VALUATION_NOTE =
+  "ResourceBook dual P/NAV rebuilds study ounces and costs at our 3-year average and close gold decks (same 5% / 30% tax math as producers), then subtracts remaining initial capex. The filed study NPV is shown for reference at the study gold price. Risked P/NAV applies a stage haircut (PEA 0.3 / PFS 0.5 / FS 0.7 / Construction 0.85) — optional context, not the headline.";
+
+export const EXPLORER_VALUATION_NOTE =
+  "Explorers are screened on EV per Measured + Indicated ounce, cash, and runway — not a producing-asset DCF. Inferred ounces are shown separately and are not in the primary EV/oz multiple.";
