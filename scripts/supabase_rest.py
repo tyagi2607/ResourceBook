@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -26,6 +27,10 @@ from dotenv import load_dotenv
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 load_dotenv(REPO_ROOT / ".env.local")
+
+# Free-tier Supabase can briefly return Cloudflare 526 while waking from pause.
+_TRANSIENT_STATUS = {408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526}
+_MAX_ATTEMPTS = 5
 
 
 def _require_env(name: str) -> str:
@@ -65,10 +70,49 @@ def table_url(table: str) -> str:
     return f"{supabase_url()}/rest/v1/{table}"
 
 
+def request_with_retries(
+    method: str,
+    url: str,
+    *,
+    fail_label: str,
+    timeout: int = 30,
+    **kwargs,
+) -> requests.Response:
+    """HTTP call with backoff for transient Supabase / Cloudflare outages."""
+    last: requests.Response | None = None
+    for attempt in range(1, _MAX_ATTEMPTS + 1):
+        try:
+            response = requests.request(method, url, timeout=timeout, **kwargs)
+        except requests.RequestException as error:
+            if attempt >= _MAX_ATTEMPTS:
+                sys.exit(f"{fail_label} failed after {_MAX_ATTEMPTS} attempts: {error}")
+            wait = min(2 ** attempt, 30)
+            print(f"  (retry {attempt}/{_MAX_ATTEMPTS}) {fail_label}: {error}; sleep {wait}s")
+            time.sleep(wait)
+            continue
+
+        last = response
+        if response.ok or response.status_code not in _TRANSIENT_STATUS:
+            return response
+        if attempt >= _MAX_ATTEMPTS:
+            break
+        wait = min(2 ** attempt, 30)
+        print(
+            f"  (retry {attempt}/{_MAX_ATTEMPTS}) {fail_label}: "
+            f"HTTP {response.status_code}; sleep {wait}s"
+        )
+        time.sleep(wait)
+
+    assert last is not None
+    return last
+
+
 def upsert_rows(table: str, rows: list[dict], on_conflict: str) -> None:
     """Insert rows, or update them if a row with the same key already exists."""
-    response = requests.post(
+    response = request_with_retries(
+        "POST",
         table_url(table),
+        fail_label=f"Upsert into {table}",
         params={"on_conflict": on_conflict},
         headers={
             **headers("secret"),
@@ -97,8 +141,10 @@ def delete_rows(table: str, filters: dict[str, str]) -> None:
     """
     if not filters:
         sys.exit("delete_rows needs at least one filter")
-    response = requests.delete(
+    response = request_with_retries(
+        "DELETE",
         table_url(table),
+        fail_label=f"Delete from {table}",
         params=filters,
         headers={**headers("secret"), "Prefer": "return=minimal"},
         timeout=60,
@@ -113,8 +159,13 @@ def select_rows(table: str, params: dict[str, str]) -> list[dict]:
         select_rows("vehicles", {"select": "symbol", "is_active": "eq.true"})
     is the same as SELECT symbol FROM vehicles WHERE is_active = true.
     """
-    response = requests.get(
-        table_url(table), params=params, headers=headers("secret"), timeout=30
+    response = request_with_retries(
+        "GET",
+        table_url(table),
+        fail_label=f"Reading {table}",
+        params=params,
+        headers=headers("secret"),
+        timeout=30,
     )
     if not response.ok:
         sys.exit(f"Reading {table} failed ({response.status_code}): {response.text}")
@@ -126,8 +177,10 @@ def update_row(table: str, match: dict[str, str], values: dict) -> None:
     UPDATE one existing row, e.g. update_row("commodities", {"slug": "gold"}, {...}).
     Unlike upsert, this never inserts, so required columns we don't send are left alone.
     """
-    response = requests.patch(
+    response = request_with_retries(
+        "PATCH",
         table_url(table),
+        fail_label=f"Update of {table}",
         params={column: f"eq.{value}" for column, value in match.items()},
         headers={**headers("secret"), "Prefer": "return=minimal"},
         json=values,
@@ -139,8 +192,10 @@ def update_row(table: str, match: dict[str, str], values: dict) -> None:
 
 def log_refresh(job: str, status: str, rows_written: int, message: str = "") -> None:
     """Append one row to data_refresh_log so the site can show "Updated <date>"."""
-    response = requests.post(
+    response = request_with_retries(
+        "POST",
         table_url("data_refresh_log"),
+        fail_label="data_refresh_log write",
         headers={**headers("secret"), "Prefer": "return=minimal"},
         json={"job": job, "status": status, "rows_written": rows_written, "message": message or None},
         timeout=30,
@@ -166,8 +221,10 @@ def run_job(job: str, work: Callable[[], int]) -> None:
 
 def count_rows(table: str, key_kind: str) -> int:
     """Return the number of rows in a table, as seen by the given key."""
-    response = requests.get(
+    response = request_with_retries(
+        "GET",
         table_url(table),
+        fail_label=f"Counting {table}",
         params={"select": "*", "limit": "1"},
         headers={**headers(key_kind), "Prefer": "count=exact"},
         timeout=30,
