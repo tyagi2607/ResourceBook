@@ -194,7 +194,7 @@ export default async function GoldOverviewPage() {
           <PathwayCard
             href="/gold/companies"
             title="Mining companies"
-            body="Royalty companies, producers, developers, and explorers, plus miner ETFs for diversified exposure."
+            body="Royalty & streaming, producers, developers, explorers, plus miner ETFs."
             stats={[
               `${data.counts.companies} companies`,
               `${data.counts.minerEtfs} miner ETFs`,

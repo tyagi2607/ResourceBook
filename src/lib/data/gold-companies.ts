@@ -85,6 +85,34 @@ export function priceToNav(marketCap: number | null, navMusd: number | null): nu
   return marketCap / 1e6 / navMusd;
 }
 
+/** Equity market cap ($M) − net cash ($M). Listing-currency mcap treated as USD for US names. */
+export function enterpriseValueMusd(
+  marketCap: number | null,
+  cashMusd: number | null,
+  debtMusd: number | null,
+): number | null {
+  if (marketCap == null) return null;
+  return marketCap / 1e6 - (cashMusd ?? 0) + (debtMusd ?? 0);
+}
+
+/** EV ÷ ounces (Moz) → USD per ounce. */
+export function evPerOz(evMusd: number | null, ouncesMoz: number | null): number | null {
+  if (evMusd == null || ouncesMoz == null || ouncesMoz <= 0) return null;
+  return (evMusd * 1e6) / (ouncesMoz * 1e6);
+}
+
+export function metaNum(metadata: unknown, key: string): number | null {
+  if (!metadata || typeof metadata !== "object") return null;
+  const value = (metadata as Record<string, unknown>)[key];
+  return num(value as number | string | null | undefined);
+}
+
+export function metaText(metadata: unknown, key: string): string | null {
+  if (!metadata || typeof metadata !== "object") return null;
+  const value = (metadata as Record<string, unknown>)[key];
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
 /* ===========================================================================
  * Screener: companies
  * ========================================================================= */
@@ -138,11 +166,21 @@ export type CompanyRow = {
   initialCapexMusd: number | null;
   cashRunwayMonths: number | null;
   latestAssay: string | null;
+  studyGoldPriceUsd: number | null;
+  resourcesMiMoz: number | null;
+  resourcesInferredMoz: number | null;
+  enterpriseValueMusd: number | null;
+  /** Developers: EV / P&P oz. */
+  evOzPp: number | null;
+  /** Explorers (and secondary for developers): EV / M&I oz. */
+  evOzMi: number | null;
+  /** Filed study NPV ÷ market — reference multiple at study gold. */
+  priceToStudyNpv: number | null;
 };
 
 // One literal string so supabase-js can type the rows (string `+` joins break that).
 const COMPANY_COLUMNS =
-  "symbol, ticker, name, tier, exchange, country, currency, jurisdiction_risk, study_stage, website, primary_asset, market_price, change_pct, market_cap, production_koz, aisc_per_oz, aisc_gold_price_usd, reserves_moz, cash_musd, debt_musd, nav_musd, nav_gold_price_usd, nav_as_of, fundamentals_as_of, fundamentals_source, shares_outstanding_m, discount_rate, tax_rate, nav_baseline_musd, nav_close_musd, gold_baseline_usd, gold_close_usd, pnav_baseline, pnav_close, nav_computed_as_of, nav_method, npv_5pct_musd, irr_pct, initial_capex_musd, cash_runway_months, latest_assay";
+  "symbol, ticker, name, tier, exchange, country, currency, jurisdiction_risk, study_stage, website, primary_asset, market_price, change_pct, market_cap, production_koz, aisc_per_oz, aisc_gold_price_usd, reserves_moz, cash_musd, debt_musd, nav_musd, nav_gold_price_usd, nav_as_of, fundamentals_as_of, fundamentals_source, shares_outstanding_m, discount_rate, tax_rate, nav_baseline_musd, nav_close_musd, gold_baseline_usd, gold_close_usd, pnav_baseline, pnav_close, nav_computed_as_of, nav_method, npv_5pct_musd, irr_pct, initial_capex_musd, cash_runway_months, latest_assay, study_gold_price_usd, resources_mi_moz, resources_inferred_moz, metadata";
 
 type CompanyDb = {
   symbol: string;
@@ -186,6 +224,10 @@ type CompanyDb = {
   initial_capex_musd: number | string | null;
   cash_runway_months: number | string | null;
   latest_assay: string | null;
+  study_gold_price_usd?: number | string | null;
+  resources_mi_moz?: number | string | null;
+  resources_inferred_moz?: number | string | null;
+  metadata?: unknown;
 };
 
 function mapCompany(row: CompanyDb, spot: number | null): CompanyRow {
@@ -194,9 +236,20 @@ function mapCompany(row: CompanyDb, spot: number | null): CompanyRow {
   const reserves = num(row.reserves_moz);
   const production = num(row.production_koz);
   const marketCap = num(row.market_cap);
+  const cash = num(row.cash_musd);
+  const debt = num(row.debt_musd);
   const nav = num(row.nav_musd);
   const navClose = num(row.nav_close_musd);
   const pnavClose = num(row.pnav_close);
+  const studyNpv = num(row.npv_5pct_musd);
+  const studyGold =
+    num(row.study_gold_price_usd) ?? metaNum(row.metadata, "study_gold_price_usd");
+  const resourcesMi =
+    num(row.resources_mi_moz) ?? metaNum(row.metadata, "resources_mi_moz");
+  const resourcesInf =
+    num(row.resources_inferred_moz) ?? metaNum(row.metadata, "resources_inferred_moz");
+  const studyStage = row.study_stage;
+  const ev = enterpriseValueMusd(marketCap, cash, debt);
   return {
     symbol: row.symbol,
     ticker: row.ticker,
@@ -206,7 +259,7 @@ function mapCompany(row: CompanyDb, spot: number | null): CompanyRow {
     country: row.country,
     currency: row.currency,
     jurisdictionRisk: row.jurisdiction_risk,
-    studyStage: row.study_stage,
+    studyStage,
     website: row.website,
     price: num(row.market_price),
     changePct: num(row.change_pct),
@@ -215,8 +268,8 @@ function mapCompany(row: CompanyDb, spot: number | null): CompanyRow {
     aiscPerOz: aisc,
     aiscGoldPriceUsd: assumption,
     reservesMoz: reserves,
-    cashMusd: num(row.cash_musd),
-    debtMusd: num(row.debt_musd),
+    cashMusd: cash,
+    debtMusd: debt,
     navMusd: nav,
     navGoldPriceUsd: num(row.nav_gold_price_usd),
     navAsOf: row.nav_as_of,
@@ -238,11 +291,18 @@ function mapCompany(row: CompanyDb, spot: number | null): CompanyRow {
     reserveLife: reserveLifeYears(reserves, production),
     priceToNav: pnavClose ?? priceToNav(marketCap, navClose ?? nav),
     primaryAsset: row.primary_asset,
-    npv5PctMusd: num(row.npv_5pct_musd),
+    npv5PctMusd: studyNpv,
     irrPct: num(row.irr_pct),
     initialCapexMusd: num(row.initial_capex_musd),
     cashRunwayMonths: num(row.cash_runway_months),
     latestAssay: row.latest_assay,
+    studyGoldPriceUsd: studyGold,
+    resourcesMiMoz: resourcesMi,
+    resourcesInferredMoz: resourcesInf,
+    enterpriseValueMusd: ev,
+    evOzPp: evPerOz(ev, reserves),
+    evOzMi: evPerOz(ev, resourcesMi),
+    priceToStudyNpv: priceToNav(marketCap, studyNpv),
   };
 }
 
@@ -259,7 +319,12 @@ export function tradingViewEquitySymbol(exchange: string, ticker: string): strin
   return `${prefix}:${ticker}`;
 }
 
-/** Companies for the screener. `tier` null means all equity tiers (not miner ETFs). */
+/**
+ * Companies for the screener.
+ * `tier` null = All tab: producers + developers + explorers only.
+ * Royalty names use /gold/royalties (different columns); exclude them from All
+ * so the producer metric table is not full of blanks.
+ */
 export async function getCompanies(
   tier: CompanyTier | null,
   spotUsd: number | null,
@@ -271,7 +336,11 @@ export async function getCompanies(
       .eq("commodity_slug", "gold")
       .eq("is_active", true)
       .order("market_cap", { ascending: false, nullsFirst: false });
-    if (tier) query = query.eq("tier", tier);
+    if (tier) {
+      query = query.eq("tier", tier);
+    } else {
+      query = query.in("tier", ["producer", "developer", "explorer"]);
+    }
     const rows = rowsOf<CompanyDb>(await query);
     return rows.map((row) => mapCompany(row, spotUsd));
   });
@@ -574,14 +643,17 @@ export async function getCompanyDetail(symbol: string): Promise<CompanyDetail | 
       };
     });
 
-    let opsNpvBaseline: number | null = company.navBaselineMusd != null && company.cashMusd != null && company.debtMusd != null
-      ? company.navBaselineMusd - company.cashMusd + company.debtMusd
-      : null;
-    let opsNpvClose: number | null = company.navCloseMusd != null && company.cashMusd != null && company.debtMusd != null
-      ? company.navCloseMusd - company.cashMusd + company.debtMusd
-      : null;
+    const capexAdj = company.tier === "developer" ? (company.initialCapexMusd ?? 0) : 0;
+    let opsNpvBaseline: number | null =
+      company.navBaselineMusd != null
+        ? company.navBaselineMusd - (company.cashMusd ?? 0) + (company.debtMusd ?? 0) + capexAdj
+        : null;
+    let opsNpvClose: number | null =
+      company.navCloseMusd != null
+        ? company.navCloseMusd - (company.cashMusd ?? 0) + (company.debtMusd ?? 0) + capexAdj
+        : null;
 
-    if (dcfMines.length === 0 && company.tier === "producer") {
+    if (dcfMines.length === 0 && (company.tier === "producer" || company.tier === "developer")) {
       if (
         company.productionKoz != null &&
         company.reservesMoz != null &&

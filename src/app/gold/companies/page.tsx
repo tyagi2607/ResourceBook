@@ -12,6 +12,8 @@
  */
 
 import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import { HubPageHeader } from "@/components/brand/HubPageHeader";
 import { CompanyTable } from "@/components/companies/CompanyTable";
 import { MinerEtfTable } from "@/components/companies/MinerEtfTable";
@@ -41,13 +43,33 @@ export default async function GoldCompaniesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const tier = parseTier((await searchParams).tier);
+  const params = await searchParams;
+  const tier = parseTier(params.tier);
+
+  // Royalty comps live on /gold/royalties (bookmark-friendly redirect).
+  if (tier === "royalty") {
+    redirect("/gold/royalties");
+  }
+
   const [spot, refreshed] = await Promise.all([getGoldSpotUsd(), getRefreshTimes()]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10">
       <div className="space-y-6">
-        <HubPageHeader slug="gold" eyebrow="Gold hub" title="Gold companies" intro={<p>{COMPANIES_INTRO}</p>} />
+        <HubPageHeader
+          slug="gold"
+          eyebrow="Gold hub"
+          title="Gold companies"
+          intro={
+            <p>
+              {COMPANIES_INTRO}{" "}
+              <Link href="/gold/royalties" className="underline underline-offset-2 hover:text-accent-fg">
+                Royalty & streaming page
+              </Link>
+              .
+            </p>
+          }
+        />
         <TierTabs current={tier} />
         {spot && (
           <p className="text-sm text-muted">
@@ -81,11 +103,29 @@ async function EquitySection({
   // All + Producers show cost/reserve columns (blanks sort last for non-producers on All).
   const showProducerMetrics = tier === "all" || tier === "producer";
   const showDeveloperMetrics = tier === "developer";
+  const showExplorerMetrics = tier === "explorer";
 
   return (
     <Section
       title={tier === "all" ? "Equities" : "Companies"}
-      intro="Click a column to sort. Open a ticker for dual P/NAV, mines, and sources. Peer fundamentals marked provisional until Gemini/filings replace them."
+      intro={
+        tier === "all" ? (
+          <>
+            Click a column to sort. All shows producers, developers, and explorers — royalty &amp;
+            streaming names have their own comps table on the{" "}
+            <Link href="/gold/royalties" className="underline underline-offset-2 hover:text-accent-fg">
+              Royalty &amp; Streaming
+            </Link>{" "}
+            tab. Use the Developers / Explorers tabs for study P/NAV and EV/oz screens.
+          </>
+        ) : tier === "developer" ? (
+          "Dual P/NAV at ResourceBook gold decks, filed study NPV for reference, and EV per P&P ounce. Open a ticker for the full valuation bridge."
+        ) : tier === "explorer" ? (
+          "Explorers screen on EV per Measured + Indicated ounce, cash runway, and the latest assay note — not a producing-asset NAV."
+        ) : (
+          "Click a column to sort. Open a ticker for dual P/NAV, mines, and sources. Peer fundamentals marked provisional until Gemini/filings replace them."
+        )
+      }
     >
       {companies === null ? (
         <Unavailable what="Company data" />
@@ -97,6 +137,7 @@ async function EquitySection({
           showTier={tier === "all"}
           showProducerMetrics={showProducerMetrics}
           showDeveloperMetrics={showDeveloperMetrics}
+          showExplorerMetrics={showExplorerMetrics}
         />
       )}
       <SourceNote

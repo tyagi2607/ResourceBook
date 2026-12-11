@@ -1,5 +1,5 @@
 /**
- * CompanyTable — mining comps screener (dual P/NAV first for producers).
+ * CompanyTable — mining comps screener (dual P/NAV first for producers/developers).
  */
 
 import { DataTable, type Column, type Row } from "@/components/ui/DataTable";
@@ -18,16 +18,22 @@ function formatPnav(value: number | null): string {
   return value != null ? `${formatNumber(value, 2)}x` : EMPTY;
 }
 
+function formatUsdPerOz(value: number | null): string {
+  return value != null ? formatPrice(value, "USD", 0) : EMPTY;
+}
+
 export function CompanyTable({
   companies,
   showTier,
   showProducerMetrics,
   showDeveloperMetrics,
+  showExplorerMetrics,
 }: {
   companies: CompanyRow[];
   showTier: boolean;
   showProducerMetrics: boolean;
   showDeveloperMetrics: boolean;
+  showExplorerMetrics?: boolean;
 }) {
   const hasDualNav = companies.some((c) => c.pnavClose != null || c.pnavBaseline != null);
 
@@ -47,6 +53,61 @@ export function CompanyTable({
             label: "P/NAV @ close",
             align: "right" as const,
             hint: COMPANY_COLUMN_HINTS.pnavClose,
+          },
+        ]
+      : []),
+    ...(showDeveloperMetrics
+      ? [
+          ...(hasDualNav
+            ? [
+                {
+                  key: "pnavBaseline",
+                  label: "P/NAV @ 3y",
+                  align: "right" as const,
+                  hint: COMPANY_COLUMN_HINTS.pnavBaseline,
+                },
+                {
+                  key: "pnavClose",
+                  label: "P/NAV @ close",
+                  align: "right" as const,
+                  hint: COMPANY_COLUMN_HINTS.pnavClose,
+                },
+              ]
+            : []),
+          {
+            key: "studyNpv",
+            label: "Study NPV",
+            align: "right" as const,
+            hint: COMPANY_COLUMN_HINTS.studyNpv,
+          },
+          {
+            key: "evOzPp",
+            label: "EV/oz P&P",
+            align: "right" as const,
+            hint: COMPANY_COLUMN_HINTS.evOzPp,
+          },
+          { key: "stage", label: "Study" },
+        ]
+      : []),
+    ...(showExplorerMetrics
+      ? [
+          {
+            key: "evOzMi",
+            label: "EV/oz M&I",
+            align: "right" as const,
+            hint: COMPANY_COLUMN_HINTS.evOzMi,
+          },
+          {
+            key: "resourcesMi",
+            label: "M&I (Moz)",
+            align: "right" as const,
+            hint: COMPANY_COLUMN_HINTS.resourcesMi,
+          },
+          {
+            key: "runway",
+            label: "Runway",
+            align: "right" as const,
+            hint: COMPANY_COLUMN_HINTS.runway,
           },
         ]
       : []),
@@ -72,16 +133,14 @@ export function CompanyTable({
     { key: "price", label: "Price", align: "right" as const },
     { key: "change", label: "1 day", align: "right" as const },
     { key: "mcap", label: "Market cap", align: "right" as const },
-    ...(showDeveloperMetrics
-      ? [
-          { key: "stage", label: "Study" },
-          { key: "jurisdiction", label: "Jurisdiction" },
-        ]
+    ...(!showDeveloperMetrics && !showExplorerMetrics
+      ? [{ key: "jurisdiction", label: "Jurisdiction" }]
       : [{ key: "jurisdiction", label: "Jurisdiction" }]),
   ];
 
   const rows: Row[] = companies.map((company) => {
-    const provisional = company.navMethod === "company_proxy_v1";
+    const provisional =
+      company.navMethod === "company_proxy_v1" || company.navMethod === "developer_proxy_v1";
     return {
       id: company.symbol,
       cells: {
@@ -103,11 +162,45 @@ export function CompanyTable({
         pnavClose: {
           text: formatPnav(company.pnavClose),
           sub: provisional
-            ? "Provisional proxy"
+            ? company.navMethod === "developer_proxy_v1"
+              ? "Study proxy"
+              : "Provisional proxy"
             : company.navCloseMusd != null && company.goldCloseUsd != null
               ? `NAV $${formatNumber(company.navCloseMusd / 1000, 1)}B @ ${formatPrice(company.goldCloseUsd, "USD", 0)}`
               : undefined,
           sort: company.pnavClose,
+        },
+        studyNpv: {
+          text: company.npv5PctMusd != null ? formatNumber(company.npv5PctMusd, 0) : EMPTY,
+          sub:
+            company.studyGoldPriceUsd != null
+              ? `@ ${formatPrice(company.studyGoldPriceUsd, "USD", 0)} study`
+              : undefined,
+          sort: company.npv5PctMusd,
+        },
+        evOzPp: {
+          text: formatUsdPerOz(company.evOzPp),
+          sort: company.evOzPp,
+        },
+        evOzMi: {
+          text: formatUsdPerOz(company.evOzMi),
+          sort: company.evOzMi,
+        },
+        resourcesMi: {
+          text: company.resourcesMiMoz != null ? formatNumber(company.resourcesMiMoz, 2) : EMPTY,
+          sub:
+            company.resourcesInferredMoz != null
+              ? `Inf ${formatNumber(company.resourcesInferredMoz, 2)}`
+              : undefined,
+          sort: company.resourcesMiMoz,
+        },
+        runway: {
+          text:
+            company.cashRunwayMonths != null
+              ? `${formatNumber(company.cashRunwayMonths, 0)} mo`
+              : EMPTY,
+          sub: company.cashMusd != null ? `Cash $${formatNumber(company.cashMusd, 0)}M` : undefined,
+          sort: company.cashRunwayMonths,
         },
         price: { text: formatPrice(company.price, company.currency), sort: company.price },
         change: {
@@ -152,13 +245,23 @@ export function CompanyTable({
     };
   });
 
+  const defaultSortKey = showExplorerMetrics
+    ? "evOzMi"
+    : showDeveloperMetrics && hasDualNav
+      ? "pnavClose"
+      : showProducerMetrics && hasDualNav
+        ? "pnavClose"
+        : showProducerMetrics
+          ? "aisc"
+          : "mcap";
+
   return (
     <DataTable
       columns={columns}
       rows={rows}
       defaultSort={{
-        key: showProducerMetrics && hasDualNav ? "pnavClose" : showProducerMetrics ? "aisc" : "mcap",
-        direction: showProducerMetrics ? "asc" : "desc",
+        key: defaultSortKey,
+        direction: showExplorerMetrics || showDeveloperMetrics || showProducerMetrics ? "asc" : "desc",
       }}
       caption="Gold companies"
     />

@@ -22,6 +22,9 @@ import {
   REPORTED_VS_SPOT_NOTE,
   ROLE_LABELS,
   SOURCE_KIND_LABELS,
+  DEVELOPER_STAGE_RISK,
+  DEVELOPER_VALUATION_NOTE,
+  EXPLORER_VALUATION_NOTE,
   VALUATION_METHOD_NOTE,
 } from "@/content/gold";
 import {
@@ -235,17 +238,52 @@ function HeroStrip({ company }: { company: CompanyRow }) {
     );
   }
 
-  if (company.tier === "developer" && company.npv5PctMusd != null) {
-    const pNpv =
-      company.marketCap != null && company.npv5PctMusd > 0
-        ? company.marketCap / 1e6 / company.npv5PctMusd
-        : null;
+  if (company.tier === "developer") {
+    if (company.pnavBaseline != null || company.pnavClose != null) {
+      return (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <MetricCard
+            label="P/NAV @ 3y avg"
+            value={company.pnavBaseline != null ? `${formatNumber(company.pnavBaseline, 2)}x` : EMPTY}
+            hint={
+              company.goldBaselineUsd != null && company.navBaselineMusd != null
+                ? `NAV ${fmtMusd(company.navBaselineMusd)} @ ${formatPrice(company.goldBaselineUsd, "USD", 0)} Au`
+                : undefined
+            }
+            emphasize
+          />
+          <MetricCard
+            label="P/NAV @ close"
+            value={company.pnavClose != null ? `${formatNumber(company.pnavClose, 2)}x` : EMPTY}
+            hint={
+              [
+                company.goldCloseUsd != null && company.navCloseMusd != null
+                  ? `NAV ${fmtMusd(company.navCloseMusd)} @ ${formatPrice(company.goldCloseUsd, "USD", 0)} Au`
+                  : null,
+                company.studyStage ? company.studyStage : null,
+              ]
+                .filter(Boolean)
+                .join(" · ") || undefined
+            }
+            emphasize
+          />
+        </div>
+      );
+    }
     return (
       <div className="grid gap-3 sm:grid-cols-2">
         <MetricCard
           label="P/NPV (study)"
-          value={pNpv != null ? `${formatNumber(pNpv, 2)}x` : EMPTY}
-          hint={`Study NPV ${fmtMusd(company.npv5PctMusd)}`}
+          value={company.priceToStudyNpv != null ? `${formatNumber(company.priceToStudyNpv, 2)}x` : EMPTY}
+          hint={
+            company.npv5PctMusd != null
+              ? `Study NPV ${fmtMusd(company.npv5PctMusd)}${
+                  company.studyGoldPriceUsd != null
+                    ? ` @ ${formatPrice(company.studyGoldPriceUsd, "USD", 0)}`
+                    : ""
+                }`
+              : undefined
+          }
           emphasize
         />
         <MetricCard
@@ -262,19 +300,25 @@ function HeroStrip({ company }: { company: CompanyRow }) {
     return (
       <div className="grid gap-3 sm:grid-cols-2">
         <MetricCard
-          label="Cash"
-          value={company.cashMusd != null ? fmtMusd(company.cashMusd) : EMPTY}
+          label="EV / oz M&I"
+          value={company.evOzMi != null ? formatPrice(company.evOzMi, "USD", 0) : EMPTY}
           hint={
-            company.cashRunwayMonths != null
-              ? `~${formatNumber(company.cashRunwayMonths, 0)} months runway`
+            company.resourcesMiMoz != null
+              ? `${formatNumber(company.resourcesMiMoz, 2)} Moz M&I`
               : undefined
           }
           emphasize
         />
         <MetricCard
-          label="Latest assay"
-          value={company.latestAssay ?? EMPTY}
-          hint={company.primaryAsset ?? undefined}
+          label="Runway"
+          value={
+            company.cashRunwayMonths != null
+              ? `${formatNumber(company.cashRunwayMonths, 0)} mo`
+              : company.cashMusd != null
+                ? fmtMusd(company.cashMusd)
+                : EMPTY
+          }
+          hint={company.latestAssay ?? company.primaryAsset ?? undefined}
           emphasize
         />
       </div>
@@ -335,6 +379,10 @@ function overviewMetricCards(company: CompanyRow): { label: string; value: strin
       {
         label: "Study NPV ($M)",
         value: company.npv5PctMusd != null ? formatNumber(company.npv5PctMusd, 0) : EMPTY,
+        hint:
+          company.studyGoldPriceUsd != null
+            ? `@ ${formatPrice(company.studyGoldPriceUsd, "USD", 0)} study gold`
+            : undefined,
       },
       {
         label: "IRR",
@@ -345,28 +393,31 @@ function overviewMetricCards(company: CompanyRow): { label: string; value: strin
         value: company.initialCapexMusd != null ? formatNumber(company.initialCapexMusd, 0) : EMPTY,
       },
       {
-        label: "Primary asset",
-        value: company.primaryAsset ?? EMPTY,
-        hint: company.jurisdictionRisk ?? undefined,
+        label: "EV / oz P&P",
+        value: company.evOzPp != null ? formatPrice(company.evOzPp, "USD", 0) : EMPTY,
+        hint:
+          company.reservesMoz != null ? `${formatNumber(company.reservesMoz, 2)} Moz P&P` : undefined,
       },
     ];
   }
   if (company.tier === "explorer") {
     return [
       {
-        label: "Cash ($M)",
-        value: company.cashMusd != null ? formatNumber(company.cashMusd, 0) : EMPTY,
+        label: "M&I (Moz)",
+        value: company.resourcesMiMoz != null ? formatNumber(company.resourcesMiMoz, 2) : EMPTY,
+      },
+      {
+        label: "Inferred (Moz)",
+        value:
+          company.resourcesInferredMoz != null
+            ? formatNumber(company.resourcesInferredMoz, 2)
+            : EMPTY,
       },
       {
         label: "Runway (months)",
         value: company.cashRunwayMonths != null ? formatNumber(company.cashRunwayMonths, 0) : EMPTY,
       },
       { label: "Latest assay", value: company.latestAssay ?? EMPTY },
-      {
-        label: "Primary asset",
-        value: company.primaryAsset ?? EMPTY,
-        hint: company.jurisdictionRisk ?? undefined,
-      },
     ];
   }
   // royalty
@@ -447,23 +498,133 @@ function ValuationPanel({ detail }: { detail: CompanyDetail }) {
   }
 
   if (company.tier === "developer") {
+    const riskFactor =
+      company.studyStage != null ? DEVELOPER_STAGE_RISK[company.studyStage] : undefined;
+    const riskedClose =
+      company.pnavClose != null && riskFactor != null ? company.pnavClose / riskFactor : null;
+    const riskedBase =
+      company.pnavBaseline != null && riskFactor != null
+        ? company.pnavBaseline / riskFactor
+        : null;
+
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
+        {(company.navCloseMusd != null || company.navBaselineMusd != null) && (
+          <div className="overflow-x-auto rounded-lg border border-border">
+            <table className="min-w-full text-sm">
+              <thead className="bg-surface text-left text-xs uppercase tracking-wide text-muted">
+                <tr>
+                  <th className="px-4 py-3">Deck</th>
+                  <th className="px-4 py-3 text-right">Gold</th>
+                  <th className="px-4 py-3 text-right">Ops NPV</th>
+                  <th className="px-4 py-3 text-right">Cash</th>
+                  <th className="px-4 py-3 text-right">Debt</th>
+                  <th className="px-4 py-3 text-right">Capex</th>
+                  <th className="px-4 py-3 text-right">NAV</th>
+                  <th className="px-4 py-3 text-right">P/NAV</th>
+                  <th className="px-4 py-3 text-right">Risked</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="border-t border-border">
+                  <td className="px-4 py-3">3y avg</td>
+                  <td className="px-4 py-3 text-right">
+                    {company.goldBaselineUsd != null
+                      ? formatPrice(company.goldBaselineUsd, "USD", 0)
+                      : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {valuation.opsNpvBaselineMusd != null
+                      ? formatNumber(valuation.opsNpvBaselineMusd, 0)
+                      : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {company.cashMusd != null ? formatNumber(company.cashMusd, 0) : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {company.debtMusd != null ? formatNumber(company.debtMusd, 0) : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {company.initialCapexMusd != null
+                      ? formatNumber(company.initialCapexMusd, 0)
+                      : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {company.navBaselineMusd != null
+                      ? formatNumber(company.navBaselineMusd, 0)
+                      : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {company.pnavBaseline != null
+                      ? `${formatNumber(company.pnavBaseline, 2)}x`
+                      : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {riskedBase != null ? `${formatNumber(riskedBase, 2)}x` : EMPTY}
+                  </td>
+                </tr>
+                <tr className="border-t border-border">
+                  <td className="px-4 py-3">Close</td>
+                  <td className="px-4 py-3 text-right">
+                    {company.goldCloseUsd != null
+                      ? formatPrice(company.goldCloseUsd, "USD", 0)
+                      : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {valuation.opsNpvCloseMusd != null
+                      ? formatNumber(valuation.opsNpvCloseMusd, 0)
+                      : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {company.cashMusd != null ? formatNumber(company.cashMusd, 0) : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {company.debtMusd != null ? formatNumber(company.debtMusd, 0) : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {company.initialCapexMusd != null
+                      ? formatNumber(company.initialCapexMusd, 0)
+                      : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {company.navCloseMusd != null ? formatNumber(company.navCloseMusd, 0) : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {company.pnavClose != null ? `${formatNumber(company.pnavClose, 2)}x` : EMPTY}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {riskedClose != null ? `${formatNumber(riskedClose, 2)}x` : EMPTY}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-3">
           <MetricCard
-            label="Study NPV ($M)"
+            label="Filed study NPV ($M)"
             value={company.npv5PctMusd != null ? formatNumber(company.npv5PctMusd, 0) : EMPTY}
+            hint={
+              company.studyGoldPriceUsd != null
+                ? `@ ${formatPrice(company.studyGoldPriceUsd, "USD", 0)} study gold`
+                : undefined
+            }
           />
           <MetricCard
             label="IRR"
             value={company.irrPct != null ? `${formatNumber(company.irrPct, 1)}%` : EMPTY}
           />
           <MetricCard
-            label="Initial capex ($M)"
-            value={company.initialCapexMusd != null ? formatNumber(company.initialCapexMusd, 0) : EMPTY}
+            label="EV / oz P&P"
+            value={company.evOzPp != null ? formatPrice(company.evOzPp, "USD", 0) : EMPTY}
           />
         </div>
-        <p className="text-xs text-muted">Study economics from filings when seeded — not the mine DCF engine.</p>
+        <p className="text-xs text-muted">
+          {DEVELOPER_VALUATION_NOTE}
+          {riskFactor != null
+            ? ` Risk factor for ${company.studyStage}: ${riskFactor}× NAV.`
+            : ""}
+        </p>
       </div>
     );
   }
@@ -471,17 +632,31 @@ function ValuationPanel({ detail }: { detail: CompanyDetail }) {
   if (company.tier === "explorer") {
     return (
       <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <MetricCard
-            label="Cash ($M)"
-            value={company.cashMusd != null ? formatNumber(company.cashMusd, 0) : EMPTY}
+            label="EV / oz M&I"
+            value={company.evOzMi != null ? formatPrice(company.evOzMi, "USD", 0) : EMPTY}
+          />
+          <MetricCard
+            label="M&I (Moz)"
+            value={company.resourcesMiMoz != null ? formatNumber(company.resourcesMiMoz, 2) : EMPTY}
+          />
+          <MetricCard
+            label="Inferred (Moz)"
+            value={
+              company.resourcesInferredMoz != null
+                ? formatNumber(company.resourcesInferredMoz, 2)
+                : EMPTY
+            }
           />
           <MetricCard
             label="Runway (months)"
-            value={company.cashRunwayMonths != null ? formatNumber(company.cashRunwayMonths, 0) : EMPTY}
+            value={
+              company.cashRunwayMonths != null ? formatNumber(company.cashRunwayMonths, 0) : EMPTY
+            }
           />
         </div>
-        <p className="text-xs text-muted">Explorers have no producing-asset DCF in v1.</p>
+        <p className="text-xs text-muted">{EXPLORER_VALUATION_NOTE}</p>
       </div>
     );
   }
