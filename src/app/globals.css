@@ -216,6 +216,56 @@ body {
 }
 
 /*
+  Home hero atmosphere + short entrance motion.
+  Kept CSS-only so the home page stays a Server Component.
+*/
+.home-hero-atmosphere {
+  background:
+    radial-gradient(
+      ellipse 80% 55% at 15% 10%,
+      color-mix(in oklab, var(--accent) 22%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      ellipse 60% 45% at 90% 80%,
+      color-mix(in oklab, var(--accent) 10%, transparent),
+      transparent 55%
+    ),
+    linear-gradient(to bottom, var(--background), var(--surface));
+}
+
+@keyframes home-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.home-fade-up {
+  animation: home-fade-up 0.7s ease-out both;
+}
+
+.home-fade-up-delay-1 {
+  animation-delay: 0.08s;
+}
+.home-fade-up-delay-2 {
+  animation-delay: 0.16s;
+}
+.home-fade-up-delay-3 {
+  animation-delay: 0.24s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-fade-up {
+    animation: none;
+  }
+}
+
+/*
   Top-nav active pill: each commodity link carries data-slug + data-active.
   When active, it paints with THAT commodity’s soft fill + foreground text.
 */
