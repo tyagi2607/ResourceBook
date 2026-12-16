@@ -6,7 +6,7 @@
  * sortable DataTable. Default sort: largest funds first.
  *
  * The premium/discount column only appears when at least one fund in the list
- * has a dated NAV (PLAN.md "Missing NAV" rule; none yet, see docs/10).
+ * has a dated issuer NAV (PHYS / MNT today; PLAN.md "Missing NAV" rule).
  */
 
 import { DataTable, type Column, type Row } from "@/components/ui/DataTable";
@@ -30,7 +30,14 @@ export function VehicleTable({ vehicles, marketLabel }: { vehicles: Vehicle[]; m
     { key: "price", label: "Price", align: "right" },
     { key: "change", label: "1 day", align: "right" },
     ...(showPremium
-      ? [{ key: "premium", label: "Premium", align: "right" as const, hint: "Price vs the fund's NAV per share" }]
+      ? [
+          {
+            key: "premium",
+            label: "Premium",
+            align: "right" as const,
+            hint: VEHICLE_COLUMN_HINTS.premium,
+          },
+        ]
       : []),
     { key: "fee", label: "Fee / yr", align: "right", hint: VEHICLE_COLUMN_HINTS.fee },
     { key: "assets", label: "Assets", align: "right", hint: VEHICLE_COLUMN_HINTS.assets },

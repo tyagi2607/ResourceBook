@@ -43,13 +43,20 @@ export type Vehicle = {
   changePct: number | null;
   /** Total assets in the listing currency (Yahoo). */
   aum: number | null;
-  /** Only set when we have a dated NAV from the issuer (none yet; see docs/10). */
+  /** Only set when we have a dated NAV from the issuer (PHYS, MNT; see docs/10). */
   navPerShare: number | null;
   navAsOf: string | null;
   premiumDiscountPct: number | null;
   /** Average of (close × shares traded) over the last 30 sessions: a liquidity gauge. */
   avgDailyValue: number | null;
   priceAsOf: string | null;
+};
+
+/** One fund's premium/discount history for the Physical page chart. */
+export type PremiumHistorySeries = {
+  symbol: string;
+  ticker: string;
+  points: { date: string; premiumDiscountPct: number }[];
 };
 
 const LIQUIDITY_SESSIONS = 30;
@@ -143,6 +150,60 @@ function averageDailyValue(history: DailyRow[], symbol: string): number | null {
     .slice(0, LIQUIDITY_SESSIONS) // history is newest first
     .map((day) => Number(day.close_price) * Number(day.volume));
   return average(values);
+}
+
+const PREMIUM_HISTORY_DAYS = 400;
+
+type PremiumDailyRow = {
+  symbol: string;
+  as_of_date: string;
+  premium_discount_pct: number | string | null;
+};
+
+/**
+ * Premium/discount history for funds in this market that have dated issuer NAVs.
+ * Returns [] when none yet (chart shows an empty-state note).
+ */
+export async function getPremiumHistory(market: Market): Promise<PremiumHistorySeries[] | null> {
+  return safely("physical premium history", async (supabase) => {
+    const vehicles = rowsOf<{ symbol: string; ticker: string }>(
+      await supabase
+        .from("vehicles")
+        .select("symbol, ticker")
+        .eq("commodity_slug", "gold")
+        .eq("is_active", true)
+        .eq("country", market)
+        .not("nav_per_share", "is", null),
+    );
+    if (vehicles.length === 0) return [];
+
+    const history = await fetchAllPages<PremiumDailyRow>((from, to) =>
+      supabase
+        .from("vehicle_daily")
+        .select("symbol, as_of_date, premium_discount_pct")
+        .in(
+          "symbol",
+          vehicles.map((row) => row.symbol),
+        )
+        .not("premium_discount_pct", "is", null)
+        .gte("as_of_date", isoDaysAgo(PREMIUM_HISTORY_DAYS))
+        .order("as_of_date", { ascending: true })
+        .range(from, to),
+    );
+
+    return vehicles
+      .map((vehicle) => ({
+        symbol: vehicle.symbol,
+        ticker: vehicle.ticker,
+        points: history
+          .filter((day) => day.symbol === vehicle.symbol && day.premium_discount_pct != null)
+          .map((day) => ({
+            date: day.as_of_date,
+            premiumDiscountPct: Number(day.premium_discount_pct),
+          })),
+      }))
+      .filter((series) => series.points.length > 0);
+  });
 }
 
 /* ===========================================================================

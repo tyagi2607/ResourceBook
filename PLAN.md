@@ -293,7 +293,7 @@ Same header + simple dropdown; body: coming soon + CTA to Gold / Home.
 2. ~~Supabase schema — current + daily history tables + gold seed CSV~~ **Built (2026-10-01)** — see `docs/05-database-setup.md`
 3. Home `/` polish (content already scaffolded; iterate with design)
 4. ~~`/gold` overview — stats, TradingView, narrative, leaderboards~~ **Built (2026-10-08)** — see `docs/07-gold-overview.md`; stats/movers fill in once step 8 (ETL) runs
-5. ~~`/gold/physical` — CA/US filter, metal ETF table, dealers~~ **Built (2026-10-10)** — see `docs/10-gold-physical.md`. History chart waits for dated issuer NAVs (PHYS, MNT)
+5. ~~`/gold/physical` — CA/US filter, metal ETF table, dealers~~ **Built (2026-10-10)** — see `docs/10-gold-physical.md`. ~~Dated issuer NAVs + premium history (PHYS, MNT)~~ **Built (2026-12-15)** — `scripts/fetch_vehicle_nav.py`
 6. ~~`/gold/companies` — Lassonde tabs + Miner ETFs + company detail (mines + dual P/NAV)~~ **Built A–D (2026-11-26)** — see `docs/11-gold-companies.md`. Dual after-tax P/NAV at 3y avg vs gold close; AEM mine DCF; peer company-proxy; Valuation tab + TradingView chart
 7. `/gold/[ticker]`
 8. ~~Daily Yahoo ETL — upsert current + insert history, volume + backfill~~ **Built (2026-10-09)** — `scripts/etl_yahoo.py`, see `docs/09-data-jobs.md`

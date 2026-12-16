@@ -213,9 +213,15 @@ export const VEHICLE_STRUCTURES: Record<VehicleStructure, { label: string; body:
   },
 };
 
-/** Why the table has no premium/discount column yet (decided 2026-10-10, docs/10). */
+/**
+ * Explains when Premium appears. Ordinary ETFs usually stay near zero; we only
+ * store dated issuer NAVs for the Sprott trust and Mint receipts (docs/10).
+ */
 export const PREMIUM_NOTE =
-  "No premium/discount column yet. For ordinary ETFs it stays close to zero, because large traders arbitrage it away. Our free price feed reports fund NAVs without a date, so a premium computed from it could be wrong. Dated NAVs from the issuers of the Sprott trust and the Mint receipts, where premiums can be meaningful, are planned.";
+  "Premium is market price versus the issuer's dated NAV per share — positive means the fund trades above the published gold value, negative means below. We show it for the Sprott Physical Gold Trust and the Mint gold receipts, where the gap can persist. Ordinary ETFs usually stay near zero because large traders arbitrage them. We do not use undated Yahoo NAVs.";
+
+export const PREMIUM_HISTORY_INTRO =
+  "How far the market price has sat above or below each fund's published gold value (NAV). Useful for the Sprott trust and Mint receipts; ordinary ETFs are omitted because their gap is usually tiny.";
 
 /** Hover hints for the fund table's column headers. */
 export const VEHICLE_COLUMN_HINTS = {
@@ -223,6 +229,7 @@ export const VEHICLE_COLUMN_HINTS = {
   assets: "Total assets held by the fund, in its trading currency.",
   traded: "Average value of shares traded per day over the last 30 sessions. Higher means easier to buy and sell at a tight price.",
   redeem: "Whether ordinary unitholders can exchange units for physical metal.",
+  premium: "Market price versus the issuer's dated NAV per share. Positive = premium; negative = discount.",
 };
 
 export const DEALER_NOTE =

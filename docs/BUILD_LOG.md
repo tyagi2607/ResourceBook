@@ -61,9 +61,29 @@ US or Canada. Details in [doc 10](./10-gold-physical.md).
 
 ### Open items
 
-- Dated issuer NAVs for PHYS and MNT, then the premium history chart
+- ~~Dated issuer NAVs for PHYS and MNT, then the premium history chart~~ **Done 2026-12-15**
+  (see entry below)
 - Companies page: fundamentals columns in `companies.csv` (blank until filled from filings),
   tabs, and the sortable table
+
+---
+
+## 2026-12-15 — Physical premium/discount (PHYS, MNT)
+
+**Goal:** Dated issuer NAVs for the Sprott trust and Mint receipts, current premium in the
+funds table, and a premium/discount history chart on `/gold/physical`.
+
+### Shipped
+
+- `scripts/fetch_vehicle_nav.py` — Sprott page (USD + CAD NAV) and Mint `SwapNav` JSON
+- Daily workflow runs it after Yahoo; job name `vehicle_nav_daily`
+- Premium column + NAV date in the funds table; Recharts history section when NAV exists
+- Docs: `10-gold-physical.md`, `09-data-jobs.md`, `PLAN.md` step 5
+
+### Verified
+
+- Live load: PHYS −2.79% vs $28.64 NAV (matches Sprott); PHYS.TO and MNT.TO also dated
+- History chart starts sparse (accumulates daily); empty-state until ≥2 points
 
 ---
 
