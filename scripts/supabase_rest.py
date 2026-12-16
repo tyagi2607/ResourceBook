@@ -28,9 +28,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 load_dotenv(REPO_ROOT / ".env.local")
 
-# Free-tier Supabase can briefly return Cloudflare 526 while waking from pause.
+# Free-tier Supabase pauses when idle. While Cloudflare is waiting for the
+# project to wake it often returns 526 (Invalid SSL certificate) against the
+# hibernation pool. Retries must cover a multi-minute cold start — #47 failed
+# after ~30s of sleep despite the earlier 5-attempt helper.
 _TRANSIENT_STATUS = {408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526}
-_MAX_ATTEMPTS = 5
+_MAX_ATTEMPTS = 8  # mid-job blips: ~2+4+8+16+30+30+30s of sleep
+_WAKE_DEADLINE_SECONDS = 180  # dedicated cold-start budget before each job
+_MAX_WAIT_SECONDS = 30
 
 
 def _require_env(name: str) -> str:
@@ -70,41 +75,109 @@ def table_url(table: str) -> str:
     return f"{supabase_url()}/rest/v1/{table}"
 
 
+def _short_body(response: requests.Response) -> str:
+    """Keep Action logs readable when Cloudflare returns an HTML error page."""
+    text = (response.text or "").strip()
+    lower = text.lower()
+    if "error code 526" in lower or "hibernation-pool" in lower:
+        return (
+            f"HTTP {response.status_code} Cloudflare 526 "
+            "(Supabase free-tier still waking from pause)"
+        )
+    if "<html" in lower or "<!doctype" in lower:
+        return f"HTTP {response.status_code} HTML error page from {response.url}"
+    return text[:500]
+
+
+def _backoff_seconds(attempt: int) -> int:
+    return min(2**attempt, _MAX_WAIT_SECONDS)
+
+
 def request_with_retries(
     method: str,
     url: str,
     *,
     fail_label: str,
     timeout: int = 30,
+    max_attempts: int = _MAX_ATTEMPTS,
     **kwargs,
 ) -> requests.Response:
     """HTTP call with backoff for transient Supabase / Cloudflare outages."""
     last: requests.Response | None = None
-    for attempt in range(1, _MAX_ATTEMPTS + 1):
+    for attempt in range(1, max_attempts + 1):
         try:
             response = requests.request(method, url, timeout=timeout, **kwargs)
         except requests.RequestException as error:
-            if attempt >= _MAX_ATTEMPTS:
-                sys.exit(f"{fail_label} failed after {_MAX_ATTEMPTS} attempts: {error}")
-            wait = min(2 ** attempt, 30)
-            print(f"  (retry {attempt}/{_MAX_ATTEMPTS}) {fail_label}: {error}; sleep {wait}s")
+            if attempt >= max_attempts:
+                sys.exit(f"{fail_label} failed after {max_attempts} attempts: {error}")
+            wait = _backoff_seconds(attempt)
+            print(f"  (retry {attempt}/{max_attempts}) {fail_label}: {error}; sleep {wait}s")
             time.sleep(wait)
             continue
 
         last = response
         if response.ok or response.status_code not in _TRANSIENT_STATUS:
             return response
-        if attempt >= _MAX_ATTEMPTS:
+        if attempt >= max_attempts:
             break
-        wait = min(2 ** attempt, 30)
+        wait = _backoff_seconds(attempt)
         print(
-            f"  (retry {attempt}/{_MAX_ATTEMPTS}) {fail_label}: "
+            f"  (retry {attempt}/{max_attempts}) {fail_label}: "
             f"HTTP {response.status_code}; sleep {wait}s"
         )
         time.sleep(wait)
 
     assert last is not None
     return last
+
+
+def ensure_supabase_awake(deadline_seconds: float = _WAKE_DEADLINE_SECONDS) -> None:
+    """
+    Ping REST until the project answers, or fail after deadline_seconds.
+
+    Scheduled Actions often hit a paused free-tier project. One short retry loop
+    per upsert is not enough; wait here once before the real work starts.
+    """
+    url = table_url("data_refresh_log")
+    params = {"select": "job", "limit": "1"}
+    request_headers = headers("secret")
+    started = time.monotonic()
+    attempt = 0
+    while True:
+        attempt += 1
+        elapsed = time.monotonic() - started
+        try:
+            response = requests.get(url, params=params, headers=request_headers, timeout=30)
+        except requests.RequestException as error:
+            if elapsed >= deadline_seconds:
+                sys.exit(
+                    f"Supabase still unreachable after {int(deadline_seconds)}s "
+                    f"({attempt} probes): {error}"
+                )
+            wait = _backoff_seconds(min(attempt, 5))
+            print(f"  (wake {attempt}) {error}; sleep {wait}s")
+            time.sleep(wait)
+            continue
+
+        if response.ok:
+            if attempt > 1:
+                print(f"  Supabase awake after {attempt} probes ({elapsed:.0f}s).")
+            return
+
+        if response.status_code not in _TRANSIENT_STATUS:
+            sys.exit(f"Supabase wake check failed ({response.status_code}): {_short_body(response)}")
+
+        if elapsed >= deadline_seconds:
+            sys.exit(
+                f"Supabase still waking after {int(deadline_seconds)}s "
+                f"({attempt} probes): {_short_body(response)}"
+            )
+        wait = _backoff_seconds(min(attempt, 5))
+        print(
+            f"  (wake {attempt}) HTTP {response.status_code} "
+            f"after {elapsed:.0f}s; sleep {wait}s"
+        )
+        time.sleep(wait)
 
 
 def upsert_rows(table: str, rows: list[dict], on_conflict: str) -> None:
@@ -122,7 +195,7 @@ def upsert_rows(table: str, rows: list[dict], on_conflict: str) -> None:
         timeout=30,
     )
     if not response.ok:
-        sys.exit(f"Upsert into {table} failed ({response.status_code}): {response.text}")
+        sys.exit(f"Upsert into {table} failed ({response.status_code}): {_short_body(response)}")
 
 
 def upsert_in_batches(
@@ -150,7 +223,7 @@ def delete_rows(table: str, filters: dict[str, str]) -> None:
         timeout=60,
     )
     if not response.ok:
-        sys.exit(f"Delete from {table} failed ({response.status_code}): {response.text}")
+        sys.exit(f"Delete from {table} failed ({response.status_code}): {_short_body(response)}")
 
 
 def select_rows(table: str, params: dict[str, str]) -> list[dict]:
@@ -168,7 +241,7 @@ def select_rows(table: str, params: dict[str, str]) -> list[dict]:
         timeout=30,
     )
     if not response.ok:
-        sys.exit(f"Reading {table} failed ({response.status_code}): {response.text}")
+        sys.exit(f"Reading {table} failed ({response.status_code}): {_short_body(response)}")
     return response.json()
 
 
@@ -187,7 +260,7 @@ def update_row(table: str, match: dict[str, str], values: dict) -> None:
         timeout=30,
     )
     if not response.ok:
-        sys.exit(f"Update of {table} failed ({response.status_code}): {response.text}")
+        sys.exit(f"Update of {table} failed ({response.status_code}): {_short_body(response)}")
 
 
 def log_refresh(job: str, status: str, rows_written: int, message: str = "") -> None:
@@ -201,7 +274,7 @@ def log_refresh(job: str, status: str, rows_written: int, message: str = "") -> 
         timeout=30,
     )
     if not response.ok:
-        print(f"  (warning) could not write data_refresh_log: {response.text}")
+        print(f"  (warning) could not write data_refresh_log: {_short_body(response)}")
 
 
 def run_job(job: str, work: Callable[[], int]) -> None:
@@ -210,6 +283,7 @@ def run_job(job: str, work: Callable[[], int]) -> None:
     `work` returns the number of rows written. Failures are logged, then re-raised
     so the command (and a scheduled GitHub Action) still shows as failed.
     """
+    ensure_supabase_awake()
     try:
         rows = work()
     except BaseException as error:  # includes sys.exit() from the helpers above
@@ -230,6 +304,6 @@ def count_rows(table: str, key_kind: str) -> int:
         timeout=30,
     )
     if not response.ok:
-        sys.exit(f"Reading {table} failed ({response.status_code}): {response.text}")
+        sys.exit(f"Reading {table} failed ({response.status_code}): {_short_body(response)}")
     # Content-Range looks like "0-0/12" — the number after "/" is the total.
     return int(response.headers.get("Content-Range", "*/0").split("/")[-1])
