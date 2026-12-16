@@ -30,9 +30,15 @@ export async function generateMetadata({
   if (!commodity || commodity.slug === "gold") {
     return { title: "Not found" };
   }
+  const title = `${commodity.label} (Coming soon)`;
+  const description = `${commodity.stubBlurb} Coming soon on ResourceBook.`;
   return {
-    title: `${commodity.label} (Coming soon)`,
-    description: `${commodity.label} hub — coming soon on ResourceBook.`,
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+    },
   };
 }
 
@@ -49,5 +55,11 @@ export default async function CommodityStubPage({ params }: PageProps) {
     notFound();
   }
 
-  return <ComingSoonStub title={commodity.label} slug={commodity.slug} />;
+  return (
+    <ComingSoonStub
+      title={commodity.label}
+      slug={commodity.slug}
+      blurb={commodity.stubBlurb}
+    />
+  );
 }
