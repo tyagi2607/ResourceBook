@@ -16,6 +16,7 @@ import { HubPageHeader } from "@/components/brand/HubPageHeader";
 import { TradingViewChart } from "@/components/charts/TradingViewChart";
 import { DetailTabs } from "@/components/companies/DetailTabs";
 import { ReportedVsSpot } from "@/components/companies/ReportedVsSpot";
+import { EmptyState } from "@/components/ui/EmptyState";
 import {
   ASSETS_TAB_LABEL,
   MINE_STATUS_LABELS,
@@ -441,10 +442,10 @@ function ValuationPanel({ detail }: { detail: CompanyDetail }) {
   if (company.tier === "producer") {
     if (company.navCloseMusd == null && company.navBaselineMusd == null) {
       return (
-        <p className="text-sm text-muted">
-          No NAV yet. Need production, AISC, reserves (and cash/debt) — or mine DCF inputs — then run
-          compute_company_nav after Yahoo ETL.
-        </p>
+        <EmptyState
+          title="No NAV yet for this company"
+          description="We need production, AISC, reserves (and cash/debt) — or mine DCF inputs — then the daily NAV job can compute it."
+        />
       );
     }
     const taxPct = ((company.taxRate ?? 0.3) * 100).toFixed(0);
@@ -710,7 +711,12 @@ function ValuationRow({
 
 function ManagementPanel({ detail }: { detail: CompanyDetail }) {
   if (detail.people.length === 0) {
-    return <p className="text-sm text-muted">No management rows entered yet for this company.</p>;
+    return (
+      <EmptyState
+        title="No management listed yet"
+        description="Names and roles will appear here once they are added from company filings."
+      />
+    );
   }
   return (
     <ul className="space-y-3">
@@ -749,11 +755,18 @@ function MinesPanel({ detail }: { detail: CompanyDetail }) {
 
   if (mines.length === 0) {
     return (
-      <p className="text-sm text-muted">
-        {company.navMethod === "company_proxy_v1"
-          ? "Company-level proxy — mine breakout not loaded. NAV uses consolidated production, AISC, and reserves."
-          : "No mines entered yet. Add rows in data/seed/company_mines.csv."}
-      </p>
+      <EmptyState
+        title={
+          company.navMethod === "company_proxy_v1"
+            ? "Mine breakout not loaded"
+            : "No mines entered yet"
+        }
+        description={
+          company.navMethod === "company_proxy_v1"
+            ? "This company uses a company-level proxy. NAV still uses consolidated production, AISC, and reserves."
+            : "Mine rows will appear here after they are added from filings."
+        }
+      />
     );
   }
 
@@ -862,7 +875,12 @@ function MinesPanel({ detail }: { detail: CompanyDetail }) {
 
 function SourcesPanel({ detail }: { detail: CompanyDetail }) {
   if (detail.sources.length === 0) {
-    return <p className="text-sm text-muted">No source links entered yet.</p>;
+    return (
+      <EmptyState
+        title="No source links yet"
+        description="Filing and IR links will show here once they are attached to this company."
+      />
+    );
   }
   return (
     <ul className="space-y-2">

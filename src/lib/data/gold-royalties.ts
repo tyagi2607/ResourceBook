@@ -60,19 +60,33 @@ function num(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+type LiveRoyaltyDb = {
+  symbol: string;
+  market_price: number | null;
+  change_pct: number | null;
+  market_cap: number | null;
+  currency: string | null;
+  pnav_baseline: number | null;
+  pnav_close: number | null;
+  nav_baseline_musd: number | null;
+  nav_close_musd: number | null;
+  nav_method: string | null;
+  gold_baseline_usd: number | null;
+  gold_close_usd: number | null;
+};
+
 async function liveBySymbol(): Promise<Map<string, LiveRoyalty>> {
   const map = new Map<string, LiveRoyalty>();
   const rows = await safely("royalty live quotes + nav", async (supabase) =>
-    rowsOf(
-      await supabase
+    rowsOf<LiveRoyaltyDb>(
+      // Cast: no generated Database types yet; select string must stay one literal for Postgrest.
+      (await supabase
         .from("companies")
         .select(
-          "symbol, market_price, change_pct, market_cap, currency, " +
-            "pnav_baseline, pnav_close, nav_baseline_musd, nav_close_musd, " +
-            "nav_method, gold_baseline_usd, gold_close_usd",
+          "symbol, market_price, change_pct, market_cap, currency, pnav_baseline, pnav_close, nav_baseline_musd, nav_close_musd, nav_method, gold_baseline_usd, gold_close_usd",
         )
         .in("symbol", ["FNV", "WPM", "RGLD", "OR", "ELE"])
-        .eq("is_active", true),
+        .eq("is_active", true)) as { data: LiveRoyaltyDb[] | null; error: unknown },
     ),
   );
   if (!rows) return map;
@@ -81,12 +95,12 @@ async function liveBySymbol(): Promise<Map<string, LiveRoyalty>> {
       price: num(row.market_price),
       changePct: num(row.change_pct),
       marketCap: num(row.market_cap),
-      currency: (row.currency as string) ?? "USD",
+      currency: row.currency ?? "USD",
       pnavBaseline: num(row.pnav_baseline),
       pnavClose: num(row.pnav_close),
       navBaselineMusd: num(row.nav_baseline_musd),
       navCloseMusd: num(row.nav_close_musd),
-      navMethod: (row.nav_method as string) ?? null,
+      navMethod: row.nav_method ?? null,
       goldBaselineUsd: num(row.gold_baseline_usd),
       goldCloseUsd: num(row.gold_close_usd),
     });

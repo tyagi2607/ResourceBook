@@ -28,6 +28,7 @@ import { MarketSwitch } from "@/components/physical/MarketSwitch";
 import { PremiumHistoryChart } from "@/components/physical/PremiumHistoryChart";
 import { StructureCards } from "@/components/physical/StructureCards";
 import { VehicleTable } from "@/components/physical/VehicleTable";
+import { EmptyState, LoadErrorState } from "@/components/ui/EmptyState";
 import { PageSection as Section } from "@/components/ui/PageSection";
 import { SourceNote } from "@/components/ui/SourceNote";
 import { PHYSICAL_INTRO, PREMIUM_HISTORY_INTRO, PREMIUM_NOTE } from "@/content/gold";
@@ -40,10 +41,16 @@ import {
   type Market,
 } from "@/lib/data/gold-physical";
 
+const physicalDescription =
+  "Compare physical gold ETFs, trusts, and receipts by fee, size, and trading volume, and find bullion dealers in the US or Canada.";
+
 export const metadata: Metadata = {
   title: "Physical Gold — ETFs, Trusts & Dealers",
-  description:
-    "Compare physical gold ETFs, trusts, and receipts by fee, size, and trading volume, and find bullion dealers in the US or Canada.",
+  description: physicalDescription,
+  openGraph: {
+    title: "Physical Gold — ETFs, Trusts & Dealers",
+    description: physicalDescription,
+  },
 };
 
 const MARKET_LABEL: Record<Market, string> = { US: "the US", CA: "Canada" };
@@ -77,9 +84,12 @@ export default async function GoldPhysicalPage({
         intro={`Funds listed in ${MARKET_LABEL[market]} that hold physical gold, not mining shares. Click a column to sort.`}
       >
         {vehicles === null ? (
-          <Unavailable what="Fund data" />
+          <LoadErrorState what="Fund data" />
         ) : vehicles.length === 0 ? (
-          <p className="text-sm text-muted">No funds listed for this market yet.</p>
+          <EmptyState
+            title="No funds listed for this market yet"
+            description="Switch market above, or check back after the next data refresh."
+          />
         ) : (
           <div className="space-y-4">
             <StructureCards structures={vehicles.map((vehicle) => vehicle.structure)} />
@@ -107,7 +117,7 @@ export default async function GoldPhysicalPage({
       {hasPremium && (
         <Section title="Premium / discount history" intro={PREMIUM_HISTORY_INTRO}>
           {premiumHistory === null ? (
-            <Unavailable what="Premium history" />
+            <LoadErrorState what="Premium history" />
           ) : (
             <PremiumHistoryChart series={premiumHistory} />
           )}
@@ -115,19 +125,8 @@ export default async function GoldPhysicalPage({
       )}
 
       <Section title="Bullion dealers" intro={`Coins and bars, from dealers based in ${MARKET_LABEL[market]}.`}>
-        {dealers === null ? <Unavailable what="Dealer list" /> : <DealerList dealers={dealers} />}
+        {dealers === null ? <LoadErrorState what="Dealer list" /> : <DealerList dealers={dealers} />}
       </Section>
     </div>
-  );
-}
-
-function Unavailable({ what }: { what: string }) {
-  return (
-    <p
-      role="status"
-      className="rounded-md border border-border bg-zinc-50 px-4 py-3 text-sm text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-    >
-      {what} couldn&apos;t be loaded right now.
-    </p>
   );
 }

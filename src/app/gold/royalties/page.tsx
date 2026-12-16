@@ -11,6 +11,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { HubPageHeader } from "@/components/brand/HubPageHeader";
 import { RoyaltyTable } from "@/components/royalties/RoyaltyTable";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PageSection as Section } from "@/components/ui/PageSection";
 import { SourceNote } from "@/components/ui/SourceNote";
 import {
@@ -20,10 +21,16 @@ import {
 } from "@/content/gold-royalties";
 import { getRoyaltyScreenerRows } from "@/lib/data/gold-royalties";
 
+const royaltiesDescription =
+  "Compare Franco-Nevada, Wheaton, Royal Gold, OR Royalties, and Elemental. Beginner guide to royalties, streams, GEOs, and valuation metrics.";
+
 export const metadata: Metadata = {
   title: "Gold Royalties — Royalty & Streaming Companies",
-  description:
-    "Compare Franco-Nevada, Wheaton, Royal Gold, OR Royalties, and Elemental. Beginner guide to royalties, streams, GEOs, and valuation metrics.",
+  description: royaltiesDescription,
+  openGraph: {
+    title: "Gold Royalties — Royalty & Streaming Companies",
+    description: royaltiesDescription,
+  },
 };
 
 export default async function GoldRoyaltiesPage() {
@@ -68,7 +75,10 @@ export default async function GoldRoyaltiesPage() {
         intro="Click a column to sort. Open a ticker for portfolio geography, operators, valuation multiples, and sources. Elemental carries an EMX fair-value step-up flag — book metrics are not fully comparable to the seniors."
       >
         {rows.length === 0 ? (
-          <p className="text-sm text-muted">No royalty profiles loaded.</p>
+          <EmptyState
+            title="No royalty profiles loaded"
+            description="Profiles are compiled from company filings. They will appear here once seeded."
+          />
         ) : (
           <RoyaltyTable rows={rows} />
         )}

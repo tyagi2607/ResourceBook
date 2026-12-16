@@ -3,12 +3,18 @@
  * Data: the `dealers` table (seeded from data/seed/dealers.csv, edited by hand).
  */
 
+import { EmptyState } from "@/components/ui/EmptyState";
 import { DEALER_NOTE } from "@/content/gold";
 import type { Dealer } from "@/lib/data/gold-physical";
 
 export function DealerList({ dealers }: { dealers: Dealer[] }) {
   if (dealers.length === 0) {
-    return <p className="text-sm text-muted">No dealers listed for this market yet.</p>;
+    return (
+      <EmptyState
+        title="No dealers listed for this market yet"
+        description="We keep this list small and curated. More names will appear as we add them."
+      />
+    );
   }
   return (
     <>

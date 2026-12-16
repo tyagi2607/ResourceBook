@@ -18,6 +18,7 @@ import { HubPageHeader } from "@/components/brand/HubPageHeader";
 import { CompanyTable } from "@/components/companies/CompanyTable";
 import { MinerEtfTable } from "@/components/companies/MinerEtfTable";
 import { TierTabs } from "@/components/companies/TierTabs";
+import { EmptyState, LoadErrorState } from "@/components/ui/EmptyState";
 import { PageSection as Section } from "@/components/ui/PageSection";
 import { SourceNote } from "@/components/ui/SourceNote";
 import { COMPANIES_INTRO, NAV_SCREENER_NOTE, REPORTED_VS_SPOT_NOTE } from "@/content/gold";
@@ -32,10 +33,16 @@ import {
 import { getRefreshTimes } from "@/lib/data/gold-macro";
 import { formatDate, formatPrice } from "@/lib/format";
 
+const companiesDescription =
+  "Compare gold royalties, producers, developers, explorers, and miner ETFs. Open a producer for mine-level costs and reported-vs-spot margins.";
+
 export const metadata: Metadata = {
   title: "Gold Companies — Equities & Miner ETFs",
-  description:
-    "Compare gold royalties, producers, developers, explorers, and miner ETFs. Open a producer for mine-level costs and reported-vs-spot margins.",
+  description: companiesDescription,
+  openGraph: {
+    title: "Gold Companies — Equities & Miner ETFs",
+    description: companiesDescription,
+  },
 };
 
 export default async function GoldCompaniesPage({
@@ -128,9 +135,12 @@ async function EquitySection({
       }
     >
       {companies === null ? (
-        <Unavailable what="Company data" />
+        <LoadErrorState what="Company data" />
       ) : companies.length === 0 ? (
-        <p className="text-sm text-muted">No companies in this tier yet.</p>
+        <EmptyState
+          title="No companies in this tier yet"
+          description="Try another tab, or check back after the next seed update."
+        />
       ) : (
         <CompanyTable
           companies={companies}
@@ -166,9 +176,12 @@ async function MinerEtfSection({ updatedAt }: { updatedAt?: string }) {
       intro="Funds that hold mining shares (sector beta), not physical gold. Physical-metal ETFs live on the Physical page."
     >
       {funds === null ? (
-        <Unavailable what="Miner ETF data" />
+        <LoadErrorState what="Miner ETF data" />
       ) : funds.length === 0 ? (
-        <p className="text-sm text-muted">No miner ETFs listed yet.</p>
+        <EmptyState
+          title="No miner ETFs listed yet"
+          description="Physical-metal funds live on the Physical page; miner ETFs will show here when seeded."
+        />
       ) : (
         <MinerEtfTable funds={funds} />
       )}
@@ -180,16 +193,5 @@ async function MinerEtfSection({ updatedAt }: { updatedAt?: string }) {
         updatedAt={updatedAt}
       />
     </Section>
-  );
-}
-
-function Unavailable({ what }: { what: string }) {
-  return (
-    <p
-      role="status"
-      className="rounded-md border border-border bg-zinc-50 px-4 py-3 text-sm text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-    >
-      {what} couldn&apos;t be loaded right now.
-    </p>
   );
 }
