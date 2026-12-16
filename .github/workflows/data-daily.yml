@@ -7,6 +7,9 @@
 #   NEXT_PUBLIC_SUPABASE_URL   your Supabase project URL
 #   SUPABASE_SECRET_KEY        the secret key (sb_secret_...), never the publishable key
 #
+# Free-tier Supabase may be paused when the schedule fires. Each script waits up
+# to ~3 minutes for Cloudflare 526 / hibernation to clear before writing data.
+#
 # Each script also writes a row to data_refresh_log, which the site shows as
 # "Updated <date>". A failed run shows as a red X in the Actions tab.
 
