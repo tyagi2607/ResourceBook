@@ -36,6 +36,9 @@ jobs:
       - name: Yahoo prices (gold futures, ETFs, miners, companies)
         run: python scripts/etl_yahoo.py
 
+      - name: Issuer NAVs for PHYS and MNT (dated premium/discount)
+        run: python scripts/fetch_vehicle_nav.py
+
       - name: Company dual P/NAV (mine DCF / company proxy)
         run: python scripts/compute_company_nav.py
 

@@ -1,7 +1,7 @@
 # 10 — Gold Physical page (`/gold/physical`)
 
-**Status:** Built 2026-10-10 (PLAN.md build step 5), except the premium/discount history chart,
-which waits for dated NAVs (see below).
+**Status:** Built 2026-10-10 (PLAN.md build step 5). Premium/discount for PHYS and MNT plus
+history chart added 2026-12-15 (dated issuer NAVs; see below).
 
 **Job (PLAN.md §4.3):** ways to own gold itself, not mining shares: funds that hold bullion in
 a vault, and dealers that sell coins and bars. Everything is filtered by one market switch.
@@ -14,8 +14,9 @@ a vault, and dealers that sell coins and bars. Everything is filtered by one mar
 | --- | --- | --- |
 | Market switch | **USA — USD** (default) or **Canada — CAD** | The URL: `/gold/physical` or `/gold/physical?market=ca` |
 | Fund types | One card per structure in the list: ETF, physical trust, exchange-traded receipt | `VEHICLE_STRUCTURES` in `src/content/gold.ts` |
-| Gold funds table | Sortable: fund, type, price, 1-day change, fee, assets, traded per day, vault, redeemable for metal | `vehicles` + `vehicle_daily` |
-| Source note | Yahoo (prices, assets, volume), issuer websites (fees, vault, structure), why there's no premium column, "Updated <date>" | `data_refresh_log` (`yahoo_daily`) |
+| Gold funds table | Sortable: fund, type, price, 1-day change, **premium** (when NAV exists), fee, assets, traded per day, vault, redeemable for metal | `vehicles` + `vehicle_daily` |
+| Premium history | Line chart of premium/discount % for funds with dated issuer NAVs in the selected market | `vehicle_daily.premium_discount_pct` |
+| Source note | Yahoo (prices, assets, volume), issuer websites (fees, vault, structure), dated NAVs (Sprott, Mint), "Updated <date>" | `data_refresh_log` (`vehicle_nav_daily`, `yahoo_daily`) |
 | Bullion dealers | Cards: name (link), city, what they sell, notes, plus a "not endorsements" note | `dealers` |
 
 ### Columns, in plain terms
@@ -39,10 +40,10 @@ first. Empty values always sort to the bottom.
 
 ## NAV and premium/discount
 
-**Decision (2026-10-10): no premium/discount column yet.** The page says why in one line under
-the table (`PREMIUM_NOTE` in `src/content/gold.ts`).
+**Decision (2026-10-10, updated 2026-12-15):** never store Yahoo's undated NAV; only dated
+issuer NAVs count. Premium/discount is live for PHYS and MNT.
 
-What we found when we checked Yahoo:
+What we found when we checked Yahoo (still true):
 
 - Yahoo reports a NAV (`navPrice`) for GLD, IAU, CGL.C, MNT, KILO, and ZGLD, but **not for PHYS**.
 - The NAV has **no date**. GLD's was 381.03, which matched none of its last six closes
@@ -52,19 +53,21 @@ What we found when we checked Yahoo:
 
 So we don't store Yahoo's NAV (`etl_yahoo.py`, `fund_assets()` docstring).
 
-**Where the premium matters, and the plan:**
+**Where the premium matters, and what we load:**
 
-| Fund | Why it can trade away from NAV | Plan |
+| Fund | Why it can trade away from NAV | Source (job `vehicle_nav_daily`) |
 | --- | --- | --- |
-| PHYS (Sprott Physical Gold Trust) | Closed-end trust; new units are issued only occasionally | Load Sprott's published daily NAV with its date into `nav_per_share` and `nav_as_of`, after checking Sprott's website terms |
-| MNT (Royal Canadian Mint ETR) | Receipts are issued and redeemed less freely than ETF shares | Same, from the Mint's published NAV, after checking its terms |
+| PHYS (NYSE Arca, USD) | Closed-end trust; new units issued only occasionally | Sprott fund page: dated USD NAV per unit |
+| PHYS.TO (TSX, CAD) | Same trust, CAD listing | Same page: dated CAD NAV per unit |
+| MNT.TO (TSX, CAD) | Receipts issued/redeemed less freely than ETF shares | Mint `SwapNav` JSON (`Currency=CAD`), dated CAD NAV per ETR |
 
 Once a fund has a dated NAV:
 
-- Postgres computes `premium_discount_pct` automatically (it's a generated column, see doc 06).
-- The table shows a **Premium** column automatically (it appears when any fund in the list has
-  one), with the NAV date underneath.
-- The history chart (PLAN.md §4.3, "Analytics") can be built from `vehicle_daily`.
+- Postgres computes `premium_discount_pct` automatically (generated column, see doc 06).
+- The table shows a **Premium** column automatically (when any fund in the list has one),
+  with the NAV date underneath.
+- The history chart reads `vehicle_daily` for funds in the selected market that have NAV.
+  History accumulates from each daily job run (empty-state until a few points exist).
 
 ### Fund NAV vs company NAV (not the same thing)
 
@@ -98,11 +101,13 @@ In Next.js 16, the page receives `searchParams` as a Promise and must `await` it
 | `src/lib/data/query-helpers.ts` | Shared query helpers (`safely`, `fetchAllPages`, `average`, …), also used by `gold-macro.ts` |
 | `src/components/ui/DataTable.tsx` | Reusable sortable table (client component); the Companies page will reuse it |
 | `src/components/physical/VehicleTable.tsx` | Formats funds into table rows |
+| `src/components/physical/PremiumHistoryChart.tsx` | Recharts premium/discount % over time |
 | `src/components/physical/StructureCards.tsx` | The fund-type explainer cards |
 | `src/components/physical/MarketSwitch.tsx` | USA / Canada toggle |
 | `src/components/physical/DealerList.tsx` | Dealer cards |
+| `scripts/fetch_vehicle_nav.py` | Daily issuer NAV loader for PHYS / PHYS.TO / MNT.TO |
 | `src/content/gold.ts` | All wording: intro, fund types, column hints, premium note, dealer note |
-| `src/lib/format.ts` | New: `formatCompactPrice` ("$141.7B", "CA$3.1B"), `formatFractionPercent` (0.004 → "0.40%") |
+| `src/lib/format.ts` | `formatCompactPrice` ("$141.7B", "CA$3.1B"), `formatFractionPercent` (0.004 → "0.40%") |
 
 ## How to edit
 

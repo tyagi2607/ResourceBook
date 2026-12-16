@@ -12,7 +12,8 @@ only ever read the data; they never call these sources directly.
 | Script | Source | Writes to | Schedule | Run by hand |
 | --- | --- | --- | --- | --- |
 | `etl_yahoo.py` | Yahoo Finance (`yfinance`) | `commodity_daily`, `commodities` (price, 52-week range), `vehicle_daily`, `miner_etf_daily`, `company_daily`, and the current-price columns of `vehicles`, `miner_etfs`, `companies` (plus total assets, `aum`, for funds) | Weekdays 22:30 UTC | `python scripts\etl_yahoo.py` |
-| `compute_company_nav.py` | Gold closes + curated mines / fundamentals | `companies` dual NAV/P/NAV columns, `company_nav_daily` | Weekdays, right after Yahoo | `python scripts\compute_company_nav.py` |
+| `fetch_vehicle_nav.py` | Sprott PHYS page + Mint SwapNav JSON | `vehicles.nav_per_share` / `nav_as_of` and matching `vehicle_daily.nav_per_share` for PHYS, PHYS.TO, MNT.TO (Postgres computes premium %) | Weekdays, right after Yahoo | `python scripts\fetch_vehicle_nav.py` |
+| `compute_company_nav.py` | Gold closes + curated mines / fundamentals | `companies` dual NAV/P/NAV columns, `company_nav_daily` | Weekdays, after vehicle NAV | `python scripts\compute_company_nav.py` |
 | `fetch_fred.py` | FRED public CSV (DFII10, DGS10, T10YIE) | `macro_series`, `macro_observations` | Weekdays, right after Yahoo (+ NAV) | `python scripts\fetch_fred.py` |
 | `fetch_imf_gold_reserves.py` | IMF IRFCL API (gold ounces, gold value, total reserves) | `central_bank_gold_reserves` (`source = 'imf'`) | 10th of each month, 09:00 UTC | `python scripts\fetch_imf_gold_reserves.py` |
 | `fetch_imf_fiscal.py` | IMF DataMapper API (debt, deficit, GDP) | `country_fiscal` | 10th of each month, after reserves | `python scripts\fetch_imf_fiscal.py` |
@@ -40,7 +41,7 @@ Each script ends by writing one row to `data_refresh_log`:
 
 | Column | Meaning |
 | --- | --- |
-| `job` | `yahoo_daily`, `company_nav_daily`, `fred`, `imf_gold_reserves`, `imf_fiscal`, or `manual_<table>` |
+| `job` | `yahoo_daily`, `vehicle_nav_daily`, `company_nav_daily`, `fred`, `imf_gold_reserves`, `imf_fiscal`, or `manual_<table>` |
 | `ran_at` | When it finished |
 | `status` | `ok` or `error` |
 | `rows_written` | How many rows it upserted |
@@ -60,7 +61,8 @@ limit 20;
 
 Two workflow files in `.github/workflows/`:
 
-- `data-daily.yml`: Yahoo, then company NAV, then FRED. FRED runs even if Yahoo failed.
+- `data-daily.yml`: Yahoo, then issuer vehicle NAVs (PHYS/MNT), then company NAV, then FRED.
+  FRED runs even if Yahoo failed.
 - `data-monthly.yml`: IMF reserves, then IMF fiscal.
 
 Both can also be started by hand: GitHub → the repo → **Actions** → pick the workflow →
@@ -110,6 +112,7 @@ require.
   skips it; fix the symbol in the seed CSV and re-run `seed_database.py`.
 - Yahoo reports fund assets for most funds but not for KILO, ZGLD, or PHYS; those show "—".
 - Yahoo also reports a fund NAV, but without a date, and it didn't match any recent close. We
-  don't store it; see [doc 10](./10-gold-physical.md#nav-and-premium-discount).
+  don't store it; dated issuer NAVs for PHYS and MNT come from `fetch_vehicle_nav.py`
+  instead — see [doc 10](./10-gold-physical.md#nav-and-premium-discount).
 - Yahoo is an unofficial source. Replace it with a licensed feed before any commercial launch
   (the tables stay the same).
