@@ -322,8 +322,8 @@ export function tradingViewEquitySymbol(exchange: string, ticker: string): strin
 /**
  * Companies for the screener.
  * `tier` null = All tab: producers + developers + explorers only.
- * Royalty names use /gold/royalties (different columns); exclude them from All
- * so the producer metric table is not full of blanks.
+ * Royalty names use the Royalty & Streaming tab (different columns); exclude
+ * them from All so the producer metric table is not full of blanks.
  */
 export async function getCompanies(
   tier: CompanyTier | null,

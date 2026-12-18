@@ -240,14 +240,14 @@ export const DEALER_NOTE =
  * ========================================================================= */
 
 export const COMPANIES_INTRO =
-  "Gold equities along the Lassonde curve — royalties, producers, developers, and explorers — plus miner ETFs for sector exposure. Royalty & streaming use a dedicated comps table; producers open to mines, dual P/NAV, and reported-vs-spot costs.";
+  "Gold equities along the Lassonde curve — royalties, producers, developers, and explorers — plus miner ETFs for sector exposure. Each tab swaps the table; producers open to mines, dual P/NAV, and reported-vs-spot costs.";
 
 export const REPORTED_VS_SPOT_NOTE =
   "Companies report AISC and often illustrate margins or NAV at a planning gold price. We store that assumption. Spot margin uses our latest gold futures close; assumption margin uses the company's price. We do not re-run a full NAV at spot yet.";
 
 export const TIER_TABS: { id: string; label: string; href: string }[] = [
   { id: "all", label: "All", href: "/gold/companies" },
-  { id: "royalty", label: "Royalty & Streaming", href: "/gold/royalties" },
+  { id: "royalty", label: "Royalty & Streaming", href: "/gold/companies?tier=royalty" },
   { id: "producer", label: "Producers", href: "/gold/companies?tier=producer" },
   { id: "developer", label: "Developers", href: "/gold/companies?tier=developer" },
   { id: "explorer", label: "Explorers", href: "/gold/companies?tier=explorer" },

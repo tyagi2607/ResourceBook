@@ -1,5 +1,5 @@
 /**
- * RoyaltyTable — screener for /gold/royalties (mirrors CompanyTable layout).
+ * RoyaltyTable — screener for the Royalty & Streaming tab on /gold/companies.
  */
 
 import { DataTable, type Column, type Row } from "@/components/ui/DataTable";

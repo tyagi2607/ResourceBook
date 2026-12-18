@@ -52,12 +52,8 @@ export default async function RoyaltyDetailPage({ params, searchParams }: PagePr
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-10">
       <div className="space-y-4">
         <p className="text-sm">
-          <Link href="/gold/royalties" className="text-muted hover:text-accent-fg">
-            ← Royalties
-          </Link>
-          {" · "}
-          <Link href="/gold/companies" className="text-muted hover:text-accent-fg">
-            Companies
+          <Link href="/gold/companies?tier=royalty" className="text-muted hover:text-accent-fg">
+            ← Royalty & streaming
           </Link>
         </p>
         <HubPageHeader

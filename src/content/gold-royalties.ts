@@ -1,6 +1,6 @@
 /**
  * Gold royalties hub — beginner explainers + curated FY2025 / market snapshot.
- * Screener & detail pages: /gold/royalties (docs parallel to companies).
+ * Royalty screener lives on `/gold/companies?tier=royalty`; detail is `/gold/royalties/[ticker]`.
  */
 
 export const ROYALTIES_INTRO =

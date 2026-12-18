@@ -16,7 +16,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${site}/gold/why`, lastModified: now, changeFrequency: "weekly", priority: 0.85 },
     { url: `${site}/gold/physical`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
     { url: `${site}/gold/companies`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
-    { url: `${site}/gold/royalties`, lastModified: now, changeFrequency: "weekly", priority: 0.85 },
+    { url: `${site}/gold/companies?tier=royalty`, lastModified: now, changeFrequency: "weekly", priority: 0.85 },
   ];
 
   const stubRoutes: MetadataRoute.Sitemap = COMMODITIES.filter((c) => c.slug !== "gold").map(
