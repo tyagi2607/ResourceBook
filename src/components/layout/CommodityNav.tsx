@@ -2,40 +2,35 @@
 
 /**
  * =============================================================================
- * CommodityNav — top commodity links + simple Gold hover dropdown
+ * CommodityNav — desktop hover menu + mobile drawer
  * =============================================================================
  *
- * BEHAVIOR (PLAN.md)
- * ------------------
- * - Click "Gold"     -> go to /gold (Overview)
- * - Hover "Gold"     -> show a SINGLE list of Gold pages (not a mega-menu)
- * - Other commodities -> go to stub pages ("Coming soon")
- *
- * COLORING
- * --------
- * Active nav pill uses that commodity’s accent (gold pill on /gold, silver
- * pill on /silver, etc.) via CSS class .commodity-nav-pill + data-slug.
+ * Desktop (md+): commodity pills in a row; Gold opens a simple hover list.
+ * Mobile: a "Markets" button opens a full-width panel so seven hubs fit without
+ * wrapping into a second sticky header row.
  */
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, Menu, X } from "lucide-react";
 import { COMMODITIES, GOLD_NAV_LINKS } from "@/lib/commodities";
 
 export function CommodityNav() {
   const pathname = usePathname();
   const goldRef = useRef<HTMLLIElement>(null);
+  const mobilePanelId = useId();
 
-  // We remember WHICH page the dropdown was opened on (or null = closed).
-  // The menu counts as open only while we're still on that page, so it
-  // closes automatically after navigating — no extra effect needed.
+  // Gold dropdown: remember which path it was opened on so navigation closes it.
   const [openedOnPath, setOpenedOnPath] = useState<string | null>(null);
   const goldOpen = openedOnPath === pathname;
   const setGoldOpen = (open: boolean | ((open: boolean) => boolean)) => {
     const next = typeof open === "function" ? open(goldOpen) : open;
     setOpenedOnPath(next ? pathname : null);
   };
+
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileGoldOpen, setMobileGoldOpen] = useState(false);
 
   // Close the Gold dropdown when clicking outside of it.
   useEffect(() => {
@@ -48,9 +43,117 @@ export function CommodityNav() {
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, []);
 
+  // Close the mobile panel on route change.
+  useEffect(() => {
+    setMobileOpen(false);
+    setMobileGoldOpen(false);
+  }, [pathname]);
+
+  // Lock body scroll while the mobile panel is open.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [mobileOpen]);
+
   return (
     <nav aria-label="Commodities" className="min-w-0">
-      <ul className="flex flex-wrap items-center gap-1 sm:gap-2">
+      {/* ---------- Mobile trigger ---------- */}
+      <div className="flex items-center md:hidden">
+        <button
+          type="button"
+          className="inline-flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm font-medium text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          aria-expanded={mobileOpen}
+          aria-controls={mobilePanelId}
+          onClick={() => setMobileOpen((open) => !open)}
+        >
+          {mobileOpen ? <X className="h-4 w-4" aria-hidden /> : <Menu className="h-4 w-4" aria-hidden />}
+          Markets
+        </button>
+      </div>
+
+      {/* ---------- Mobile panel ---------- */}
+      {mobileOpen && (
+        <div
+          id={mobilePanelId}
+          className="fixed inset-x-0 top-[3.25rem] bottom-0 z-40 overflow-y-auto border-t border-zinc-200 bg-white px-4 py-4 dark:border-zinc-800 dark:bg-zinc-950 md:hidden"
+        >
+          <ul className="space-y-1">
+            {COMMODITIES.map((commodity) => {
+              const isGold = commodity.slug === "gold";
+              const isActive =
+                pathname === `/${commodity.slug}` ||
+                pathname.startsWith(`/${commodity.slug}/`);
+
+              if (isGold) {
+                return (
+                  <li key={commodity.slug} className="rounded-md border border-border">
+                    <div className="flex items-center">
+                      <Link
+                        href="/gold"
+                        data-slug={commodity.slug}
+                        data-active={isActive ? "true" : "false"}
+                        className={`${navLinkClass(isActive)} flex-1`}
+                        onClick={() => setMobileOpen(false)}
+                      >
+                        {commodity.label}
+                        <span className="ml-2 text-xs font-normal text-muted">Live</span>
+                      </Link>
+                      <button
+                        type="button"
+                        className="rounded p-2 text-zinc-500"
+                        aria-expanded={mobileGoldOpen}
+                        aria-label="Gold page menu"
+                        onClick={() => setMobileGoldOpen((open) => !open)}
+                      >
+                        <ChevronDown
+                          className={`h-4 w-4 transition ${mobileGoldOpen ? "rotate-180" : ""}`}
+                        />
+                      </button>
+                    </div>
+                    {mobileGoldOpen && (
+                      <ul className="border-t border-border px-2 py-2">
+                        {GOLD_NAV_LINKS.map((link) => (
+                          <li key={link.href}>
+                            <Link
+                              href={link.href}
+                              className="block rounded-md px-3 py-2.5 text-sm font-medium text-zinc-900 hover:bg-zinc-50 dark:text-zinc-100 dark:hover:bg-zinc-900"
+                              onClick={() => setMobileOpen(false)}
+                            >
+                              {link.label}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              }
+
+              return (
+                <li key={commodity.slug}>
+                  <Link
+                    href={`/${commodity.slug}`}
+                    data-slug={commodity.slug}
+                    data-active={isActive ? "true" : "false"}
+                    className={`${navLinkClass(isActive)} block w-full`}
+                    onClick={() => setMobileOpen(false)}
+                  >
+                    {commodity.label}
+                    <span className="ml-2 text-xs font-normal text-muted">Soon</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {/* ---------- Desktop row ---------- */}
+      <ul className="hidden items-center gap-1 md:flex md:gap-2">
         {COMMODITIES.map((commodity) => {
           const isGold = commodity.slug === "gold";
           const isActive =
@@ -96,15 +199,10 @@ export function CommodityNav() {
                       <li key={link.href}>
                         <Link
                           href={link.href}
-                          className="block px-3 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                          className="block px-3 py-2 text-sm font-medium text-zinc-900 hover:bg-zinc-50 dark:text-zinc-100 dark:hover:bg-zinc-800"
                           onClick={() => setGoldOpen(false)}
                         >
-                          <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                            {link.label}
-                          </span>
-                          <span className="block text-xs text-zinc-500 dark:text-zinc-400">
-                            {link.description}
-                          </span>
+                          {link.label}
                         </Link>
                       </li>
                     ))}

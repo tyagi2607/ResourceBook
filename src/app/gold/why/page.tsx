@@ -34,10 +34,16 @@ import {
 
 export const revalidate = 3600;
 
+const whyGoldDescription =
+  "Central bank gold buying, government debt and deficits, geopolitical risk, and real interest rates — with live data and sources, written for non-mining investors.";
+
 export const metadata: Metadata = {
   title: "Why Gold",
-  description:
-    "Central bank gold buying, government debt and deficits, geopolitical risk, and real interest rates, with live data and sources.",
+  description: whyGoldDescription,
+  openGraph: {
+    title: "Why Gold",
+    description: whyGoldDescription,
+  },
 };
 
 export default async function WhyGoldPage() {

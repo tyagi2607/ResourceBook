@@ -19,6 +19,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { EmptyState } from "@/components/ui/EmptyState";
 import type { PremiumHistorySeries } from "@/lib/data/gold-physical";
 
 const dateLabel = new Intl.DateTimeFormat("en-US", {
@@ -60,9 +61,10 @@ export function PremiumHistoryChart({ series }: { series: PremiumHistorySeries[]
   const data = toChartData(series);
   if (data.length < 2) {
     return (
-      <p className="text-sm text-muted">
-        Premium history will appear here once a few daily issuer NAVs have been stored.
-      </p>
+      <EmptyState
+        title="Premium history is still collecting"
+        description="This chart appears once a few daily issuer NAVs have been stored."
+      />
     );
   }
 

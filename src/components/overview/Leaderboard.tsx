@@ -6,6 +6,7 @@
  */
 
 import Link from "next/link";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export type LeaderboardRow = {
   key: string;
@@ -41,7 +42,9 @@ export function Leaderboard({
       </header>
 
       {rows.length === 0 ? (
-        <p className="flex-1 px-4 py-6 text-sm text-muted">{emptyMessage}</p>
+        <div className="flex-1 px-4 py-4">
+          <EmptyState title={emptyMessage} />
+        </div>
       ) : (
         <ol className="flex-1 divide-y divide-border">
           {rows.map((row, index) => (
