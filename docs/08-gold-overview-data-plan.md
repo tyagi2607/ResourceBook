@@ -88,9 +88,9 @@ I checked each source's terms before planning around it.
 
 ## Card visuals
 
-### 1. Logo: hub marks (maple-leaf coin on Gold)
+### 1. Logo: hub marks (RB coin on Gold)
 
-- **Display:** on Gold, a gold-coloured coin with a maple leaf in the middle, placed beside the "Gold hub"
+- **Display:** on Gold, a gold-coloured coin with **RB** in the middle, placed beside the "Gold hub"
   label above the "Gold overview" title. The site header and favicon stay as they are for now.
 - **Limitation:** the TradingView quote widget draws its own icon inside its sealed frame, so we
   can't put our coin *inside* it.
@@ -100,13 +100,13 @@ I checked each source's terms before planning around it.
   shapes per hub (atom, drop, flame, battery) and a flat outline coin; it didn't read as a coin.
   Now every hub uses the same bullion-style coin:
   - reeded (ridged) edge and a raised rim
-  - matte metal face
-  - **Gold (revised 2026-12-19):** a maple-leaf relief, **GOLD** on the upper rim, and **RB** at the lower rim
-  - **Other hubs:** a hallmark in the middle that tells the hubs apart
+  - polished face with a highlight toward the top-left, and a ring of beads inside the rim
+  - **RB** embossed in the middle
+  - a small hallmark under RB that tells the hubs apart
 
-  | Hub | Centre mark | Coin metal |
+  | Hub | Hallmark under RB | Coin metal |
   | --- | --- | --- |
-  | Gold | Maple leaf | Matte bullion gold |
+  | Gold | **Au** | Bright gold |
   | Silver | **Ag** | Polished silver |
   | Copper | **Cu** | Copper |
   | Uranium (nuclear) | Tiny **atom** | Isotope green |
@@ -116,8 +116,7 @@ I checked each source's terms before planning around it.
 
   - **Colours:** each coin has its own fixed five-shade metal palette in `HubMark.tsx`
     (`PALETTES`). They are brighter than the page accent colours, which are darkened for readable
-    text. The gold coin uses a matte bullion palette so the pale maple leaf reads clearly.
-    The coin looks the same in light and dark mode.
+    text and made the gold coin look like bronze. The coin looks the same in light and dark mode.
   - Placement is the same on every hub: beside the "<Commodity> hub" label above the page title,
     60 px wide. The "coming soon" pages show their coin too.
 
