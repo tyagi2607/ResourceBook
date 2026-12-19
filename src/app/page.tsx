@@ -32,7 +32,7 @@ export default function HomePage() {
         />
         <div className="relative mx-auto flex min-h-[min(78vh,44rem)] max-w-6xl flex-col justify-center px-4 py-16 sm:py-20">
           <div className="home-fade-up flex items-center gap-3 sm:gap-4">
-            <HubMark slug="gold" size={64} />
+            <HubMark slug="gold" size={72} />
             <p className="text-2xl font-semibold tracking-tight text-zinc-900 sm:text-3xl dark:text-zinc-50">
               {SITE_NAME}
             </p>

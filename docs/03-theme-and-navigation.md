@@ -29,7 +29,7 @@ Tailwind’s `dark:` classes look for that class (see `@custom-variant dark` in 
 | Action | Result |
 | --- | --- |
 | Click **Gold** | Go to `/gold` (Overview) |
-| Hover **Gold** (desktop) | Simple dropdown (headers only): Overview, Drivers, Physical, Equities |
+| Hover **Gold** (desktop) | Simple dropdown (headers only): Overview, Why gold, Physical, Equities |
 | **Markets** button (mobile) | Full-height panel listing every hub; Gold expands to the same short list |
 | Click **Silver** (etc.) | Stub “Coming soon” page |
 

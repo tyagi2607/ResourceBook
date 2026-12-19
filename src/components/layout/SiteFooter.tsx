@@ -16,7 +16,7 @@ export function SiteFooter() {
               Gold hub
             </Link>
             <Link href="/gold/why" className="hover:text-accent-fg">
-              Drivers
+              Why gold
             </Link>
             <Link href="/" className="hover:text-accent-fg">
               Home

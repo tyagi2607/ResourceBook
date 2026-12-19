@@ -100,7 +100,7 @@ export type NavLink = {
 
 /**
  * Gold dropdown labels — short headers only (Review: Gold hub).
- * "Drivers" replaces "Why gold" in the menu; route stays `/gold/why`.
+ * Menu for `/gold/why` stays "Why gold" (product call 2026-12-19).
  * "Equities" covers miners and miner ETFs (no brackets).
  */
 export const GOLD_NAV_LINKS: NavLink[] = [
@@ -111,7 +111,7 @@ export const GOLD_NAV_LINKS: NavLink[] = [
   },
   {
     href: "/gold/why",
-    label: "Drivers",
+    label: "Why gold",
     description: "Central banks, debt, geopolitics, real rates — with data",
   },
   {
