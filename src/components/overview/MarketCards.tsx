@@ -9,6 +9,7 @@
  */
 
 import type { ReactNode } from "react";
+import { EmptyState } from "@/components/ui/EmptyState";
 import type { FuturesCard, VolumeCard, VolumeLevel } from "@/lib/data/gold-macro";
 import { changeTone, formatDate, formatNumber, formatPercent, formatPrice } from "@/lib/format";
 
@@ -104,5 +105,10 @@ function Card({ title, note, children }: { title: string; note: string; children
 }
 
 function Unavailable() {
-  return <p className="text-sm text-muted">Data unavailable. It fills in after the daily price refresh.</p>;
+  return (
+    <EmptyState
+      title="Data not available yet"
+      description="This card fills in after the daily price refresh."
+    />
+  );
 }

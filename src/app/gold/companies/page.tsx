@@ -6,18 +6,19 @@
  * JOB (PLAN.md §4.4): equities by Lassonde tier + miner ETFs (not physical metal).
  *
  * Tabs live in the URL (`?tier=`), so a filtered view can be bookmarked.
- * Click a ticker to open `/gold/companies/[symbol]` for mines and reported-vs-spot.
+ * Every tab, including Royalty & Streaming, swaps the table on this page.
+ * Click a ticker to open the matching detail page.
  *
  * Design: docs/11-gold-companies.md.
  */
 
 import type { Metadata } from "next";
-import Link from "next/link";
-import { redirect } from "next/navigation";
 import { HubPageHeader } from "@/components/brand/HubPageHeader";
 import { CompanyTable } from "@/components/companies/CompanyTable";
 import { MinerEtfTable } from "@/components/companies/MinerEtfTable";
 import { TierTabs } from "@/components/companies/TierTabs";
+import { RoyaltyTable } from "@/components/royalties/RoyaltyTable";
+import { EmptyState, LoadErrorState } from "@/components/ui/EmptyState";
 import { PageSection as Section } from "@/components/ui/PageSection";
 import { SourceNote } from "@/components/ui/SourceNote";
 import { COMPANIES_INTRO, NAV_SCREENER_NOTE, REPORTED_VS_SPOT_NOTE } from "@/content/gold";
@@ -30,12 +31,19 @@ import {
   type ScreenerTab,
 } from "@/lib/data/gold-companies";
 import { getRefreshTimes } from "@/lib/data/gold-macro";
+import { getRoyaltyScreenerRows } from "@/lib/data/gold-royalties";
 import { formatDate, formatPrice } from "@/lib/format";
+
+const companiesDescription =
+  "Compare gold royalties, producers, developers, explorers, and miner ETFs. Open a producer for mine-level costs and reported-vs-spot margins.";
 
 export const metadata: Metadata = {
   title: "Gold Companies — Equities & Miner ETFs",
-  description:
-    "Compare gold royalties, producers, developers, explorers, and miner ETFs. Open a producer for mine-level costs and reported-vs-spot margins.",
+  description: companiesDescription,
+  openGraph: {
+    title: "Gold Companies — Equities & Miner ETFs",
+    description: companiesDescription,
+  },
 };
 
 export default async function GoldCompaniesPage({
@@ -45,12 +53,6 @@ export default async function GoldCompaniesPage({
 }) {
   const params = await searchParams;
   const tier = parseTier(params.tier);
-
-  // Royalty comps live on /gold/royalties (bookmark-friendly redirect).
-  if (tier === "royalty") {
-    redirect("/gold/royalties");
-  }
-
   const [spot, refreshed] = await Promise.all([getGoldSpotUsd(), getRefreshTimes()]);
 
   return (
@@ -60,15 +62,7 @@ export default async function GoldCompaniesPage({
           slug="gold"
           eyebrow="Gold hub"
           title="Gold companies"
-          intro={
-            <p>
-              {COMPANIES_INTRO}{" "}
-              <Link href="/gold/royalties" className="underline underline-offset-2 hover:text-accent-fg">
-                Royalty & streaming page
-              </Link>
-              .
-            </p>
-          }
+          intro={<p>{COMPANIES_INTRO}</p>}
         />
         <TierTabs current={tier} />
         {spot && (
@@ -81,10 +75,48 @@ export default async function GoldCompaniesPage({
 
       {tier === "miner_etf" ? (
         <MinerEtfSection updatedAt={refreshed.yahoo_daily} />
+      ) : tier === "royalty" ? (
+        <RoyaltySection />
       ) : (
         <EquitySection tier={tier} spotUsd={spot?.price ?? null} updatedAt={refreshed.yahoo_daily} />
       )}
     </div>
+  );
+}
+
+async function RoyaltySection() {
+  const rows = await getRoyaltyScreenerRows();
+  return (
+    <Section
+      title="Royalty & streaming"
+      intro="Click a column to sort. Open a ticker for portfolio geography, operators, valuation multiples, and sources. These names use royalty metrics (GEOs, cash cost, P/NAV), so they sit on their own tab."
+    >
+      {rows.length === 0 ? (
+        <EmptyState
+          title="No royalty profiles loaded"
+          description="Profiles are compiled from company filings. They will appear here once seeded."
+        />
+      ) : (
+        <RoyaltyTable rows={rows} />
+      )}
+      <SourceNote
+        sources={[
+          { label: "Company FY2025 MD&A / AIF / 10-K / 40-F (GEOs, costs, depletion, books)" },
+          { label: "Yahoo Finance via ResourceBook companies table when available (price, market cap)" },
+          {
+            label:
+              "Market multiples snapshot ~Nov 25–26 2026 (StockAnalysis / S&P Global) for EV/EBITDA, P/FCF, yields",
+          },
+        ]}
+      >
+        <p>
+          Dual P/NAV uses the same after-tax DCF engine as producers (royalty_proxy_v1): GEO volume × cash
+          cost per GEO, synthetic 20-year life where reserves are not filed as Moz. Cash cost / GEO is
+          disclosed for Franco-Nevada and Wheaton; Royal Gold and OR use cost-of-sales proxies; Elemental
+          seeds near-zero cash cost (royalty-heavy book).
+        </p>
+      </SourceNote>
+    </Section>
   );
 }
 
@@ -111,12 +143,9 @@ async function EquitySection({
       intro={
         tier === "all" ? (
           <>
-            Click a column to sort. All shows producers, developers, and explorers — royalty &amp;
-            streaming names have their own comps table on the{" "}
-            <Link href="/gold/royalties" className="underline underline-offset-2 hover:text-accent-fg">
-              Royalty &amp; Streaming
-            </Link>{" "}
-            tab. Use the Developers / Explorers tabs for study P/NAV and EV/oz screens.
+            Click a column to sort. All shows producers, developers, and explorers. Royalty &amp;
+            streaming names use different metrics, so they have their own tab. Use Developers /
+            Explorers for study P/NAV and EV/oz screens.
           </>
         ) : tier === "developer" ? (
           "Dual P/NAV at ResourceBook gold decks, filed study NPV for reference, and EV per P&P ounce. Open a ticker for the full valuation bridge."
@@ -128,9 +157,12 @@ async function EquitySection({
       }
     >
       {companies === null ? (
-        <Unavailable what="Company data" />
+        <LoadErrorState what="Company data" />
       ) : companies.length === 0 ? (
-        <p className="text-sm text-muted">No companies in this tier yet.</p>
+        <EmptyState
+          title="No companies in this tier yet"
+          description="Try another tab, or check back after the next seed update."
+        />
       ) : (
         <CompanyTable
           companies={companies}
@@ -166,9 +198,12 @@ async function MinerEtfSection({ updatedAt }: { updatedAt?: string }) {
       intro="Funds that hold mining shares (sector beta), not physical gold. Physical-metal ETFs live on the Physical page."
     >
       {funds === null ? (
-        <Unavailable what="Miner ETF data" />
+        <LoadErrorState what="Miner ETF data" />
       ) : funds.length === 0 ? (
-        <p className="text-sm text-muted">No miner ETFs listed yet.</p>
+        <EmptyState
+          title="No miner ETFs listed yet"
+          description="Physical-metal funds live on the Physical page; miner ETFs will show here when seeded."
+        />
       ) : (
         <MinerEtfTable funds={funds} />
       )}
@@ -180,16 +215,5 @@ async function MinerEtfSection({ updatedAt }: { updatedAt?: string }) {
         updatedAt={updatedAt}
       />
     </Section>
-  );
-}
-
-function Unavailable({ what }: { what: string }) {
-  return (
-    <p
-      role="status"
-      className="rounded-md border border-border bg-zinc-50 px-4 py-3 text-sm text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-    >
-      {what} couldn&apos;t be loaded right now.
-    </p>
   );
 }

@@ -34,6 +34,7 @@ import { TradingViewQuotes } from "@/components/charts/TradingViewQuotes";
 import { DriverStrip, type DriverMetric } from "@/components/overview/DriverStrip";
 import { Leaderboard } from "@/components/overview/Leaderboard";
 import { MarketCards } from "@/components/overview/MarketCards";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PageSection as Section } from "@/components/ui/PageSection";
 import {
   GEOPOLITICS_HEADLINE,
@@ -60,10 +61,16 @@ import { changeTone, formatDate, formatNumber, formatPercent, formatPrice, forma
 
 export const revalidate = 3600;
 
+const goldOverviewDescription =
+  "Live gold price, gold/silver ratio, macro drivers, supply and demand, and mining equity leaderboards — explained in plain language.";
+
 export const metadata: Metadata = {
   title: "Gold Overview",
-  description:
-    "Live gold price, gold/silver ratio, macro drivers, supply and demand, and mining equity leaderboards.",
+  description: goldOverviewDescription,
+  openGraph: {
+    title: "Gold Overview",
+    description: goldOverviewDescription,
+  },
 };
 
 export default async function GoldOverviewPage() {
@@ -92,13 +99,11 @@ export default async function GoldOverviewPage() {
       />
 
       {data.hadError && (
-        <p
-          role="status"
-          className="rounded-md border border-border bg-zinc-50 px-4 py-3 text-sm text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-        >
-          Some data couldn&apos;t be loaded right now. Sections below may be
-          incomplete.
-        </p>
+        <EmptyState
+          tone="error"
+          title="Some data could not be loaded right now"
+          description="Sections below may be incomplete. Try refreshing in a minute."
+        />
       )}
 
       {/* Quotes and chart share one TradingView feed, so their numbers always match. */}

@@ -83,8 +83,8 @@ export function DataTable({ columns, rows, defaultSort, caption }: DataTableProp
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-      <table className="w-full min-w-[720px] text-sm">
+    <div className="-mx-4 overflow-x-auto overscroll-x-contain rounded-none border-y border-border bg-surface sm:mx-0 sm:rounded-lg sm:border">
+      <table className="w-full min-w-[640px] text-sm sm:min-w-[720px]">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-border text-xs text-muted">

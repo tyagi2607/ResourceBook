@@ -16,7 +16,10 @@ const OPTIONS: { market: Market; label: string; href: string }[] = [
 
 export function MarketSwitch({ current }: { current: Market }) {
   return (
-    <nav aria-label="Market" className="inline-flex rounded-full border border-border bg-surface p-1">
+    <nav
+      aria-label="Market"
+      className="inline-flex max-w-full overflow-x-auto rounded-full border border-border bg-surface p-1"
+    >
       {OPTIONS.map((option) => {
         const active = option.market === current;
         return (
@@ -25,7 +28,7 @@ export function MarketSwitch({ current }: { current: Market }) {
             href={option.href}
             scroll={false}
             aria-current={active ? "page" : undefined}
-            className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${
+            className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition sm:px-4 ${
               active
                 ? "bg-accent-soft text-accent-fg"
                 : "text-zinc-600 hover:text-accent-fg dark:text-zinc-400"
