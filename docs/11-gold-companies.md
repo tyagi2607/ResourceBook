@@ -117,5 +117,5 @@ Migrations:
 
 - Country/region tax table (replace flat 30%)  
 - Development projects / equity stakes in NAV  
-- Gemini PDF extraction to replace provisional peer rows  
+- Filing pipeline (`data-filings.yml`) replaces provisional peer rows after the filing migration is applied and the first publish passes its checks. Mine-level Agnico AISC is still a later slice.  
 - After-tax vs effective tax refinements; CAD/USD for non-USD listings  

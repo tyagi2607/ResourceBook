@@ -1,0 +1,6 @@
+symbol,geo_sold,geo_label,cash_cost_per_geo,cash_cost_note,margin_per_geo,revenue_musd,depletion_musd,royalty_book_musd,portfolio_life_years,dividend_yield_pct,net_debt_to_ev,ev_ebitda,p_fcf,fundamentals_as_of,fundamentals_source
+FNV,519106,GEOs sold,325,Disclosed Cash Costs / GEO sold.,,1822.8,306.7,6043.1,19.70,0.72,-0.027,21.3,40.7,2025-12-31,FY2025 MD&A seed; market multiples ~Nov 2026
+WPM,651311,GEOs sold (produced 689864),514,Disclosed average cash costs / GEO.,3040,2314.6,303.9,7397.1,24.34,0.64,0.026,19.5,,2025-12-31,FY2025 results seed; market multiples ~Nov 2026
+RGLD,300300,GEOs sold,436,Not disclosed as cash cost/GEO. Proxy: COS ex-DD&A / GEOs.,,1030.5,177.1,,,0.87,0.002,14.0,17.5,2025-12-31,FY2025 10-K / earnings seed; market multiples ~Nov 2026
+OR,80775,GEOs earned,113,Cash cost proxy COS/GEO.,,277.4,35.8,,,0.76,0.025,18.1,19.4,2025-12-31,FY2025 MD&A seed; market multiples ~Nov 2026
+ELE,14285,GEOs sold,,,,43.6,16.3,808.7,49.61,0.71,-0.036,18.3,18.0,2025-12-31,FY2025 MD&A seed; cash cost not disclosed

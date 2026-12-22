@@ -466,11 +466,47 @@ export type MineRollup = {
   weightedAisc: number | null;
 };
 
+export type CompanyHolding = {
+  counterpartyName: string;
+  counterpartyTicker: string | null;
+  shares: number | null;
+  warrants: number | null;
+  ownershipBasicPct: number | null;
+  ownershipDilutedPct: number | null;
+  costAmount: number | null;
+  currency: string | null;
+  projectName: string | null;
+  jurisdiction: string | null;
+  asOf: string | null;
+  sourceUrl: string | null;
+};
+
+export type CompanyEvent = {
+  eventType: string;
+  status: string;
+  announcedDate: string | null;
+  closedDate: string | null;
+  headline: string;
+  counterpartyName: string | null;
+  sourceUrl: string | null;
+};
+
+export type CompanyQuarter = {
+  quarterEnd: string | null;
+  netIncomeMusd: number | null;
+  freeCashFlowMusd: number | null;
+  freeCashFlowBasis: string | null;
+  sourceUrl: string | null;
+};
+
 export type CompanyDetail = {
   company: CompanyRow;
   mines: MineRow[];
   people: PersonRow[];
   sources: SourceRow[];
+  holdings: CompanyHolding[];
+  events: CompanyEvent[];
+  quarter: CompanyQuarter | null;
   rollup: MineRollup;
   spot: { price: number; asOf: string } | null;
   valuation: {
@@ -576,6 +612,107 @@ export async function getCompanyDetail(symbol: string): Promise<CompanyDetail | 
         .eq("company_symbol", symbol)
         .order("sort_order"),
     );
+
+    // These tables arrive with the filing-fundamentals migration. A missing
+    // table must not blank the rest of the company page.
+    let holdings: CompanyHolding[] = [];
+    let events: CompanyEvent[] = [];
+    let quarter: CompanyQuarter | null = null;
+    try {
+      const holdingRows = rowsOf<{
+        counterparty_name: string;
+        counterparty_ticker: string | null;
+        shares: number | string | null;
+        warrants: number | string | null;
+        ownership_basic_pct: number | string | null;
+        ownership_diluted_pct: number | string | null;
+        cost_amount: number | string | null;
+        currency: string | null;
+        project_name: string | null;
+        jurisdiction: string | null;
+        as_of_date: string | null;
+        source_url: string | null;
+      }>(
+        await supabase
+          .from("company_holdings")
+          .select(
+            "counterparty_name, counterparty_ticker, shares, warrants, ownership_basic_pct, ownership_diluted_pct, cost_amount, currency, project_name, jurisdiction, as_of_date, source_url",
+          )
+          .eq("company_symbol", symbol)
+          .order("as_of_date", { ascending: false }),
+      );
+      holdings = holdingRows.map((row) => ({
+        counterpartyName: row.counterparty_name,
+        counterpartyTicker: row.counterparty_ticker,
+        shares: num(row.shares),
+        warrants: num(row.warrants),
+        ownershipBasicPct: num(row.ownership_basic_pct),
+        ownershipDilutedPct: num(row.ownership_diluted_pct),
+        costAmount: num(row.cost_amount),
+        currency: row.currency,
+        projectName: row.project_name,
+        jurisdiction: row.jurisdiction,
+        asOf: row.as_of_date,
+        sourceUrl: row.source_url,
+      }));
+
+      const eventRows = rowsOf<{
+        event_type: string;
+        status: string;
+        announced_date: string | null;
+        closed_date: string | null;
+        headline: string;
+        counterparty_name: string | null;
+        source_url: string | null;
+      }>(
+        await supabase
+          .from("company_events")
+          .select(
+            "event_type, status, announced_date, closed_date, headline, counterparty_name, source_url",
+          )
+          .eq("company_symbol", symbol)
+          .eq("publish_status", "published")
+          .order("announced_date", { ascending: false })
+          .limit(8),
+      );
+      events = eventRows.map((row) => ({
+        eventType: row.event_type,
+        status: row.status,
+        announcedDate: row.announced_date,
+        closedDate: row.closed_date,
+        headline: row.headline,
+        counterpartyName: row.counterparty_name,
+        sourceUrl: row.source_url,
+      }));
+
+      const quarterRows = rowsOf<{
+        quarter_end: string | null;
+        quarter_net_income_musd: number | string | null;
+        quarter_fcf_musd: number | string | null;
+        quarter_fcf_basis: string | null;
+        quarter_source: string | null;
+      }>(
+        await supabase
+          .from("companies")
+          .select(
+            "quarter_end, quarter_net_income_musd, quarter_fcf_musd, quarter_fcf_basis, quarter_source",
+          )
+          .eq("symbol", symbol)
+          .limit(1),
+      );
+      const quarterRow = quarterRows[0];
+      if (quarterRow && (quarterRow.quarter_net_income_musd != null || quarterRow.quarter_fcf_musd != null)) {
+        quarter = {
+          quarterEnd: quarterRow.quarter_end,
+          netIncomeMusd: num(quarterRow.quarter_net_income_musd),
+          freeCashFlowMusd: num(quarterRow.quarter_fcf_musd),
+          freeCashFlowBasis: quarterRow.quarter_fcf_basis,
+          sourceUrl: quarterRow.quarter_source,
+        };
+      }
+    } catch (error) {
+      console.error("[data] company filings extras failed:", error);
+    }
 
     const company = mapCompany(companyRow, spotPrice);
     const companyAisc = company.aiscPerOz;
@@ -725,6 +862,9 @@ export async function getCompanyDetail(symbol: string): Promise<CompanyDetail | 
         url: row.url,
         asOf: row.as_of,
       })),
+      holdings,
+      events,
+      quarter,
       rollup: mineRollup(mines),
       spot,
       valuation: {

@@ -101,7 +101,7 @@ async function RoyaltySection() {
       )}
       <SourceNote
         sources={[
-          { label: "Company FY2025 MD&A / AIF / 10-K / 40-F (GEOs, costs, depletion, books)" },
+          { label: "Royalty fundamentals table, updated from filings when a publish passes its checks" },
           { label: "Yahoo Finance via ResourceBook companies table when available (price, market cap)" },
           {
             label:

@@ -1,0 +1,54 @@
+# Weekday filing watch: download new SEC / IR documents, read SEC company facts,
+# extract missing metrics with Gemini, then publish rows that pass the checks.
+#
+# Separate from the price workflow so a filing or Gemini failure does not block
+# Yahoo, FRED, or the daily NAV job.
+#
+# Extra secrets beyond the daily workflow:
+#   GEMINI_API_KEY   Google AI Studio key
+#   SEC_USER_AGENT   declared User-Agent for data.sec.gov, e.g.
+#                    "ResourceBook filing watch (contact: you@example.com)"
+
+name: Data refresh (filings)
+
+on:
+  schedule:
+    - cron: "30 23 * * 1-5"
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+      - run: pip install -r scripts/requirements.txt
+
+      - name: Download new filings
+        run: python scripts/fetch_filings.py
+
+      - name: SEC company facts (cash, debt, shares, earnings, cash flow)
+        if: always()
+        run: python scripts/fetch_sec_facts.py
+
+      - name: Gemini extract for filings still missing structured facts
+        if: always()
+        run: python scripts/extract_filings_gemini.py
+
+      - name: Publish checks, history, events, and holdings
+        if: always()
+        run: python scripts/publish_fundamentals.py
+
+      - name: Recompute dual P/NAV from the published fundamentals
+        if: always()
+        run: python scripts/compute_company_nav.py

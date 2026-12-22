@@ -194,6 +194,96 @@ function OverviewPanel({ detail }: { detail: CompanyDetail }) {
         </div>
       )}
 
+      {detail.quarter && (
+        <div className="rounded-lg border border-border bg-surface p-4">
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Latest quarter</h2>
+          <dl className="mt-3 grid gap-2 sm:grid-cols-2 text-sm">
+            <div>
+              <dt className="text-muted">Net income</dt>
+              <dd className="font-medium tabular-nums">
+                {detail.quarter.netIncomeMusd != null ? fmtMusd(detail.quarter.netIncomeMusd) : EMPTY}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted">
+                Free cash flow
+                {detail.quarter.freeCashFlowBasis === "reported"
+                  ? " (company reported)"
+                  : detail.quarter.freeCashFlowBasis === "derived"
+                    ? " (operating cash flow − capex)"
+                    : ""}
+              </dt>
+              <dd className="font-medium tabular-nums">
+                {detail.quarter.freeCashFlowMusd != null ? fmtMusd(detail.quarter.freeCashFlowMusd) : EMPTY}
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-2 text-xs text-muted">
+            {detail.quarter.quarterEnd ? `Quarter ended ${formatDate(detail.quarter.quarterEnd)}` : "Quarter end not stated"}
+            {detail.quarter.sourceUrl ? (
+              <>
+                {" · "}
+                <a href={detail.quarter.sourceUrl} target="_blank" rel="noopener" className="underline underline-offset-2">
+                  Filing
+                </a>
+              </>
+            ) : null}
+          </p>
+        </div>
+      )}
+
+      {(detail.holdings.length > 0 || detail.events.length > 0) && (
+        <div className="rounded-lg border border-border bg-surface p-4">
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Holdings and events</h2>
+          <p className="mt-1 text-xs text-muted">
+            Strategic stakes and deals from company releases. A minority investment is not added to reserves or mine NAV.
+          </p>
+          {detail.holdings.length > 0 && (
+            <ul className="mt-3 space-y-2 text-sm">
+              {detail.holdings.map((holding) => (
+                <li key={holding.counterpartyName}>
+                  <span className="font-medium">{holding.counterpartyName}</span>
+                  {holding.counterpartyTicker ? ` (${holding.counterpartyTicker})` : ""}
+                  {holding.ownershipBasicPct != null
+                    ? ` · ${formatNumber(holding.ownershipBasicPct, 2)}% basic`
+                    : ""}
+                  {holding.projectName ? ` · ${holding.projectName}` : ""}
+                  {holding.jurisdiction ? `, ${holding.jurisdiction}` : ""}
+                  {holding.sourceUrl ? (
+                    <>
+                      {" · "}
+                      <a href={holding.sourceUrl} target="_blank" rel="noopener" className="underline underline-offset-2">
+                        Filing
+                      </a>
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+          {detail.events.length > 0 && (
+            <ul className="mt-3 space-y-2 text-sm text-muted">
+              {detail.events.map((event) => (
+                <li key={`${event.headline}-${event.status}-${event.announcedDate}`}>
+                  {event.closedDate || event.announcedDate
+                    ? `${formatDate(event.closedDate ?? event.announcedDate)} · `
+                    : ""}
+                  {event.status}: {event.headline}
+                  {event.sourceUrl ? (
+                    <>
+                      {" "}
+                      <a href={event.sourceUrl} target="_blank" rel="noopener" className="underline underline-offset-2">
+                        Source
+                      </a>
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {company.tier === "producer" && <p className="text-xs text-muted">{REPORTED_VS_SPOT_NOTE}</p>}
       {company.fundamentalsAsOf && (
         <p className="text-xs text-muted">

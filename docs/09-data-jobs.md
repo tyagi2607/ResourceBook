@@ -18,6 +18,10 @@ only ever read the data; they never call these sources directly.
 | `fetch_imf_gold_reserves.py` | IMF IRFCL API (gold ounces, gold value, total reserves) | `central_bank_gold_reserves` (`source = 'imf'`) | 10th of each month, 09:00 UTC | `python scripts\fetch_imf_gold_reserves.py` |
 | `fetch_imf_fiscal.py` | IMF DataMapper API (debt, deficit, GDP) | `country_fiscal` | 10th of each month, after reserves | `python scripts\fetch_imf_fiscal.py` |
 | `load_manual_data.py` | Your CSV in `data/manual/` | The table named on the command line | Never (by hand only) | `python scripts\load_manual_data.py central_bank_gold_reserves` |
+| `fetch_filings.py` | SEC EDGAR, company IR pages, curated PDF links | `filing_documents` and the private `filings` storage bucket | Weekdays 23:30 UTC | `python scripts\fetch_filings.py` |
+| `fetch_sec_facts.py` | SEC company-facts JSON | `company_metric_observations` | Weekdays, after the filing download | `python scripts\fetch_sec_facts.py` |
+| `extract_filings_gemini.py` | Stored filings, via Gemini | Candidate metrics and events | Weekdays, after SEC facts | `python scripts\extract_filings_gemini.py` |
+| `publish_fundamentals.py` | Candidate observations and events | `companies`, `company_fundamentals_history`, `company_events`, `company_holdings`, `royalty_fundamentals` | Weekdays, after extraction | `python scripts\publish_fundamentals.py` |
 
 On Windows, run them with the project's virtual environment, e.g.
 `.venv\Scripts\python.exe scripts\fetch_fred.py`.
@@ -64,9 +68,12 @@ Two workflow files in `.github/workflows/`:
 - `data-daily.yml`: Yahoo, then issuer vehicle NAVs (PHYS/MNT), then company NAV, then FRED.
   FRED runs even if Yahoo failed.
 - `data-monthly.yml`: IMF reserves, then IMF fiscal.
+- `data-filings.yml`: filing download, SEC company facts, Gemini extract, publish checks, then company NAV.
 
-Both can also be started by hand: GitHub → the repo → **Actions** → pick the workflow →
-**Run workflow**. A failed run shows a red ✗ there, and GitHub emails you.
+These workflows can also be started by hand: GitHub → the repo → **Actions** → pick the workflow →
+**Run workflow**. A failed run shows a red ✗ there, and GitHub emails you. The first filing
+download should be run with `python scripts/fetch_filings.py --backfill` so the latest annual
+and quarterly documents are stored, not only the last three weeks.
 
 ### One-time setup: add the two secrets
 
@@ -78,7 +85,8 @@ in code or chat:
    `.env.local`.
 3. **New repository secret** → name `SUPABASE_SECRET_KEY` → paste the `sb_secret_...` value from
    `.env.local`.
-4. Go to **Actions** → "Data refresh (daily)" → **Run workflow** to test. It should finish green
+4. For the filings workflow, also add `GEMINI_API_KEY` and `SEC_USER_AGENT`.
+5. Go to **Actions** → "Data refresh (daily)" → **Run workflow** to test. It should finish green
    in a few minutes, and a new `yahoo_daily` row appears in `data_refresh_log`.
 
 Schedules only run from the default branch, so the workflows start once these files are pushed
