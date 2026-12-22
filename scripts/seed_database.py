@@ -19,7 +19,7 @@ from pathlib import Path
 
 import requests
 
-from supabase_rest import REPO_ROOT, count_rows, headers, table_url, upsert_rows
+from supabase_rest import REPO_ROOT, count_rows, headers, select_rows, table_url, upsert_rows
 
 SEED_DIR = REPO_ROOT / "data" / "seed"
 
@@ -34,7 +34,33 @@ SEED_TABLES = [
     ("company_mines", "company_mines.csv", "company_symbol,mine_slug"),
     ("company_people", "company_people.csv", "company_symbol,role,name"),
     ("company_sources", "company_sources.csv", "company_symbol,kind,url"),
+    ("company_filing_sources", "company_filing_sources.csv", "symbol"),
+    ("royalty_fundamentals", "royalty_fundamentals.csv", "symbol"),
+    ("company_events", "company_events.csv", "company_symbol,deal_key,status"),
+    ("company_holdings", "company_holdings.csv", "company_symbol,counterparty_name"),
 ]
+
+# Filing pipeline owns these once companies.fundamentals_source starts with "filing:".
+FILING_OWNED_COMPANY_COLUMNS = {
+    "production_koz",
+    "aisc_per_oz",
+    "aisc_gold_price_usd",
+    "study_gold_price_usd",
+    "reserves_moz",
+    "resources_mi_moz",
+    "resources_inferred_moz",
+    "cash_musd",
+    "debt_musd",
+    "shares_outstanding_m",
+    "npv_5pct_musd",
+    "irr_pct",
+    "initial_capex_musd",
+    "cash_runway_months",
+    "latest_assay",
+    "fundamentals_as_of",
+    "fundamentals_source",
+    "notes",
+}
 
 # Prefer real columns (migration 20261211000000_*). Until applied, stash in metadata.
 COMPANY_OPTIONAL_COLUMNS = (
@@ -130,12 +156,83 @@ def prepare_company_rows(rows: list[dict]) -> list[dict]:
     keys = sorted({key for row in prepared for key in row})
     return [{key: row.get(key) for key in keys} for row in prepared]
 
+def filing_locked_symbols() -> set[str]:
+    """Companies whose fundamentals were published from a filing stay locked."""
+    try:
+        rows = select_rows("companies", {"select": "symbol,fundamentals_source"})
+    except SystemExit:
+        return set()
+    locked = set()
+    for row in rows:
+        source = row.get("fundamentals_source") or ""
+        if source.startswith("filing:"):
+            locked.add(row["symbol"])
+    return locked
+
+
+def protect_filing_fundamentals(rows: list[dict], locked: set[str]) -> list[dict]:
+    protected = []
+    for row in rows:
+        if row.get("symbol") not in locked:
+            protected.append(row)
+            continue
+        kept = {key: value for key, value in row.items() if key not in FILING_OWNED_COMPANY_COLUMNS}
+        protected.append(kept)
+        print(f"  keeping filing fundamentals for {row.get('symbol')}")
+    if not protected:
+        return []
+    keys = sorted({key for row in protected for key in row})
+    return [{key: row.get(key) for key in keys} for row in protected]
+
+
+def protect_royalty_fundamentals(rows: list[dict]) -> list[dict]:
+    try:
+        existing = select_rows("royalty_fundamentals", {"select": "symbol,fundamentals_source"})
+    except SystemExit:
+        return rows
+    locked = {
+        row["symbol"]
+        for row in existing
+        if (row.get("fundamentals_source") or "").startswith("filing:")
+    }
+    if not locked:
+        return rows
+    kept = [row for row in rows if row.get("symbol") not in locked]
+    for symbol in sorted(locked):
+        print(f"  keeping filing royalty fundamentals for {symbol}")
+    return kept
+
+
 def main() -> None:
     print("Seeding Supabase from data/seed/ ...\n")
+    locked = filing_locked_symbols()
     for table, filename, conflict_key in SEED_TABLES:
-        rows = read_csv(SEED_DIR / filename)
+        path = SEED_DIR / filename
+        if not path.exists():
+            print(f"  skip {table}: {filename} is missing")
+            continue
+        rows = read_csv(path)
         if table == "companies":
             rows = prepare_company_rows(rows)
+            # Locked and unlocked rows have different columns. Upsert them apart
+            # so a re-seed cannot write NULL over a filing-published fundamental.
+            unlocked = [row for row in rows if row.get("symbol") not in locked]
+            locked_rows = protect_filing_fundamentals(
+                [row for row in rows if row.get("symbol") in locked],
+                locked,
+            )
+            if unlocked:
+                upsert_rows(table, unlocked, on_conflict=conflict_key)
+            if locked_rows:
+                upsert_rows(table, locked_rows, on_conflict=conflict_key)
+            total = count_rows(table, key_kind="secret")
+            print(f"  {table:<12} {len(rows):>3} rows from CSV  ->  {total:>3} rows in table")
+            continue
+        if table == "royalty_fundamentals":
+            rows = protect_royalty_fundamentals(rows)
+        if not rows:
+            print(f"  {table:<24} 0 rows to write")
+            continue
         upsert_rows(table, rows, on_conflict=conflict_key)
         total = count_rows(table, key_kind="secret")
         print(f"  {table:<12} {len(rows):>3} rows from CSV  ->  {total:>3} rows in table")

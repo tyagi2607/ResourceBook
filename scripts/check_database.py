@@ -24,6 +24,12 @@ HISTORY_TABLES = [
     "miner_etf_daily",
     "company_daily",
     "company_fundamentals_history",
+    "company_filing_sources",
+    "filing_documents",
+    "company_metric_observations",
+    "company_events",
+    "company_holdings",
+    "royalty_fundamentals",
 ]
 
 

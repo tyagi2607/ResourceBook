@@ -1,0 +1,17 @@
+symbol,cik,ir_index_url,sedar_search_url,notes
+FNV,0001456346,https://www.franco-nevada.com/investors/news/,https://www.sedarplus.ca/,Canadian issuer with NYSE listing; watch EDGAR 40-F/6-K and IR
+WPM,0001323404,https://www.wheatonpm.com/news/default.aspx,https://www.sedarplus.ca/,Canadian issuer with NYSE listing; watch EDGAR 40-F/6-K and IR
+RGLD,0000085535,https://www.royalgold.com/investors/news/,,US filer; EDGAR 10-K/10-Q/8-K
+OR,0001627272,https://www.orroyalties.com/news/,https://www.sedarplus.ca/,Canadian issuer with NYSE listing; watch EDGAR 40-F/6-K and IR
+ELE,0002086771,https://www.elementalroyalty.com/news/,,US listing; EDGAR plus IR
+NEM,0001164727,https://www.newmont.com/investors/news/default.aspx,,US filer; EDGAR 10-K/10-Q/8-K
+AEM,0000002809,https://www.agnicoeagle.com/English/news-and-media/news-releases/default.aspx,https://www.sedarplus.ca/,Canadian issuer with NYSE listing; quarterly figures often in the 6-K exhibit
+B,0000756894,https://www.barrick.com/English/news/default.aspx,https://www.sedarplus.ca/,Canadian issuer with NYSE listing; watch EDGAR and IR
+KGC,0000701818,https://www.kinross.com/news-and-investors/news-releases/,https://www.sedarplus.ca/,Canadian issuer with NYSE listing; watch EDGAR and IR
+PPTA,0001526243,https://perpetuaresources.com/news/,,US filer; technical report and 10-K
+SA,0001231346,https://www.seabridgegold.com/news,https://www.sedarplus.ca/,Canadian issuer with NYSE listing; study economics from the technical report
+OGG,0001431852,https://osiskogold.ca/news/,https://www.sedarplus.ca/,Canadian issuer with NYSE listing; watch EDGAR and IR
+SKE,0001713748,https://skeenaresources.com/news/,https://www.sedarplus.ca/,Canadian issuer with NYSE listing; watch EDGAR and IR
+SGD,,https://snowlinegold.com/news/,https://www.sedarplus.ca/,TSX only; no SEC CIK; IR PDFs with SEDAR+ as the official copy
+BYN,,https://www.banyangold.com/news/,https://www.sedarplus.ca/,TSXV only; no SEC CIK; IR PDFs with SEDAR+ as the official copy
+FURY,0001514597,https://furygoldmines.com/news/,https://www.sedarplus.ca/,Canadian issuer with NYSE American listing; watch EDGAR and IR

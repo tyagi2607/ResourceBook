@@ -108,6 +108,70 @@ async function liveBySymbol(): Promise<Map<string, LiveRoyalty>> {
   return map;
 }
 
+type RoyaltyFundamentalsDb = {
+  symbol: string;
+  geo_sold: number | string | null;
+  geo_label: string | null;
+  cash_cost_per_geo: number | string | null;
+  cash_cost_note: string | null;
+  margin_per_geo: number | string | null;
+  revenue_musd: number | string | null;
+  depletion_musd: number | string | null;
+  royalty_book_musd: number | string | null;
+  portfolio_life_years: number | string | null;
+  dividend_yield_pct: number | string | null;
+  net_debt_to_ev: number | string | null;
+  ev_ebitda: number | string | null;
+  p_fcf: number | string | null;
+};
+
+async function fundamentalsBySymbol(): Promise<Map<string, RoyaltyFundamentalsDb>> {
+  const map = new Map<string, RoyaltyFundamentalsDb>();
+  const rows = await safely("royalty fundamentals", async (supabase) =>
+    rowsOf<RoyaltyFundamentalsDb>(
+      (await supabase
+        .from("royalty_fundamentals")
+        .select(
+          "symbol, geo_sold, geo_label, cash_cost_per_geo, cash_cost_note, margin_per_geo, revenue_musd, depletion_musd, royalty_book_musd, portfolio_life_years, dividend_yield_pct, net_debt_to_ev, ev_ebitda, p_fcf",
+        )
+        .in("symbol", ["FNV", "WPM", "RGLD", "OR", "ELE"])) as {
+        data: RoyaltyFundamentalsDb[] | null;
+        error: unknown;
+      },
+    ),
+  );
+  if (!rows) return map;
+  for (const row of rows) map.set(String(row.symbol), row);
+  return map;
+}
+
+function applyFundamentals(profile: RoyaltyProfile, stored: RoyaltyFundamentalsDb | undefined): RoyaltyProfile {
+  if (!stored) return profile;
+  const geo = num(stored.geo_sold);
+  const revenue = num(stored.revenue_musd);
+  const depletion = num(stored.depletion_musd);
+  const book = num(stored.royalty_book_musd);
+  return {
+    ...profile,
+    geoSoldFy2025: geo ?? profile.geoSoldFy2025,
+    geoLabel: stored.geo_label || profile.geoLabel,
+    cashCostPerGeo: num(stored.cash_cost_per_geo) ?? profile.cashCostPerGeo,
+    cashCostNote: stored.cash_cost_note || profile.cashCostNote,
+    marginPerGeo: num(stored.margin_per_geo) ?? profile.marginPerGeo,
+    revenueFy2025Musd: revenue ?? profile.revenueFy2025Musd,
+    depletionFy2025Musd: depletion ?? profile.depletionFy2025Musd,
+    royaltyBookMusd: book ?? profile.royaltyBookMusd,
+    depletionToRevenue:
+      revenue && depletion != null && revenue !== 0 ? depletion / revenue : profile.depletionToRevenue,
+    depletionToBook: book && depletion != null && book !== 0 ? depletion / book : profile.depletionToBook,
+    portfolioLifeYears: num(stored.portfolio_life_years) ?? profile.portfolioLifeYears,
+    dividendYieldPct: num(stored.dividend_yield_pct) ?? profile.dividendYieldPct,
+    netDebtToEv: num(stored.net_debt_to_ev) ?? profile.netDebtToEv,
+    evEbitda: num(stored.ev_ebitda) ?? profile.evEbitda,
+    pFcf: num(stored.p_fcf) ?? profile.pFcf,
+  };
+}
+
 function mergeProfile(profile: RoyaltyProfile, live: LiveRoyalty | undefined): RoyaltyScreenerRow {
   const hasLiveNav = live?.pnavClose != null || live?.pnavBaseline != null;
   return {
@@ -133,8 +197,10 @@ function mergeProfile(profile: RoyaltyProfile, live: LiveRoyalty | undefined): R
 }
 
 export async function getRoyaltyScreenerRows(): Promise<RoyaltyScreenerRow[]> {
-  const live = await liveBySymbol();
-  return ROYALTY_PROFILES.map((profile) => mergeProfile(profile, live.get(profile.symbol)));
+  const [live, fundamentals] = await Promise.all([liveBySymbol(), fundamentalsBySymbol()]);
+  return ROYALTY_PROFILES.map((profile) =>
+    mergeProfile(applyFundamentals(profile, fundamentals.get(profile.symbol)), live.get(profile.symbol)),
+  );
 }
 
 export async function getRoyaltyProfile(symbol: string): Promise<RoyaltyScreenerRow | null> {

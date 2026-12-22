@@ -11,7 +11,7 @@ data/seed/*.csv  ──(scripts/seed_database.py, secret key)──►  Supabase
 Next.js pages  ◄──(src/lib/supabase/server.ts, publishable key)────┘   read-only
 ```
 
-- **Schema** (table definitions) lives in `supabase/migrations/20261002000000_initial_schema.sql`.
+- **Schema** (table definitions) lives in `supabase/migrations/`. Apply each migration in filename order, including `20261222000000_filing_fundamentals.sql` before the filing jobs.
 - **Starter data** lives in `data/seed/*.csv`. Edit these in Excel; re-run the seed script.
 - **Writes** happen only from Python scripts in `/scripts` using the **secret** key.
 - **The website** only reads, using the **publishable** key. Row Level Security (RLS)
