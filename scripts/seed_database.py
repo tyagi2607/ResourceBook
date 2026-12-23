@@ -230,6 +230,15 @@ def main() -> None:
             continue
         if table == "royalty_fundamentals":
             rows = protect_royalty_fundamentals(rows)
+        if table in {"company_filing_sources", "royalty_fundamentals", "company_events", "company_holdings"}:
+            company_symbols = {row["symbol"] for row in read_csv(SEED_DIR / "companies.csv")}
+            key = "symbol" if table in {"company_filing_sources", "royalty_fundamentals"} else "company_symbol"
+            missing = sorted({row.get(key) for row in rows if row.get(key) not in company_symbols})
+            if missing:
+                sys.exit(
+                    f"{filename} uses symbols that are not in companies.csv: {', '.join(missing)}. "
+                    "Use the companies.symbol value, such as SGD.TO, not the display ticker."
+                )
         if not rows:
             print(f"  {table:<24} 0 rows to write")
             continue
