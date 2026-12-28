@@ -6,26 +6,24 @@ number needs a quote. A missing key, a bad key or model, or a quota error stops
 this job, leaves that document pending, and leaves already published
 fundamentals unchanged. Temporary failures are retried on the next run.
 
+The same Gemini call also returns a short summary for filing_summaries.
+
     python scripts/extract_filings_gemini.py
+    python scripts/extract_filings_gemini.py --summaries-only
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
 import sys
 import time
+from datetime import date, datetime, timezone
 
-from supabase_rest import (
-    headers,
-    request_with_retries,
-    run_job,
-    select_rows,
-    supabase_url,
-    update_row,
-    upsert_rows,
-)
+import filing_storage
+from supabase_rest import run_job, select_rows, update_row, upsert_rows
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 MAX_DOCS = int(os.environ.get("GEMINI_MAX_DOCS", "40"))
@@ -37,8 +35,12 @@ INPUT_TOKENS_PER_MINUTE = 200_000
 GEMINI_TIMEOUT_MS = 120_000
 
 DOCUMENT_COLUMNS = (
-    "id,company_symbol,source_url,form_type,filed_date,storage_path,mime_type,extract_status,extract_message"
+    "id,company_symbol,source_url,form_type,filed_date,period_end,storage_path,storage_backend,"
+    "mime_type,extract_status,extract_message"
 )
+PRESENTATION = "PRESENTATION"
+SUMMARY_TOPICS = ("results", "guidance", "projects", "risks", "deals")
+MAX_SUMMARY_POINTS = 12
 DOCUMENT_ORDER = "filed_date.desc.nullslast,id.desc"
 ERROR_PAGE_SIZE = 200
 
@@ -105,7 +107,13 @@ Return JSON only with this shape:
       "jurisdiction": "place or null",
       "quote": "short quote"
     }
-  ]
+  ],
+  "summary": {
+    "text": "two or three plain-language sentences",
+    "points": [
+      {"topic": "results", "point": "one sentence", "quote": "short quote from the document"}
+    ]
+  } or null
 }
 Allowed metrics: cash_musd, debt_musd, shares_outstanding_m, revenue_musd, net_income_musd,
 operating_cash_flow_musd, capex_musd, free_cash_flow_reported_musd, aisc_per_oz,
@@ -119,6 +127,29 @@ Rules:
 - Prefer consolidated company figures over a single mine.
 - An equity investment is an event. Do not put the investee's reserves into the investor's reserves.
 - Every metric and event needs a quote copied from the document.
+"""
+
+SUMMARY_RULES = """
+Summary rules:
+- Write for a reader who is new to mining. Use only what the document says.
+- Each point's topic is one of results, guidance, projects, risks, deals.
+- Every point needs a quote copied from the document.
+- Skip boilerplate such as forward-looking statement disclaimers.
+- Return "summary": null when the document has nothing useful to report.
+"""
+
+SUMMARY_ONLY_HINT = """
+Return JSON only with this shape:
+{
+  "period_end": "YYYY-MM-DD or null",
+  "period_type": "quarter" | "year" | "point_in_time" | null,
+  "summary": {
+    "text": "two or three plain-language sentences",
+    "points": [
+      {"topic": "results", "point": "one sentence", "quote": "short quote from the document"}
+    ]
+  } or null
+}
 """
 
 
@@ -200,28 +231,51 @@ def should_extract(status: str | None, message: str | None = None) -> bool:
     return _kind_for_message(message) in (QUOTA, TEMPORARY)
 
 
+def is_presentation(document: dict) -> bool:
+    return (document.get("form_type") or "").upper() == PRESENTATION
+
+
 def newest_documents(documents: list[dict], limit: int) -> list[dict]:
+    """Presentations first, then everything else, newest first within each group."""
+    unique = {row.get("id"): row for row in documents}
     ordered = sorted(
-        documents,
-        key=lambda row: (row.get("filed_date") or "", row.get("id") or 0),
+        unique.values(),
+        key=lambda row: (is_presentation(row), row.get("filed_date") or "", row.get("id") or 0),
         reverse=True,
     )
     return ordered[: max(limit, 0)]
 
 
+def _queue(filters: dict[str, str], limit: int) -> list[dict]:
+    base = {"select": DOCUMENT_COLUMNS, **filters, "order": DOCUMENT_ORDER, "limit": str(limit)}
+    presentations = [
+        row
+        for row in select_rows("filing_documents", {**base, "form_type": f"eq.{PRESENTATION}"})
+        if is_presentation(row)
+    ]
+    if len(presentations) >= limit:
+        return presentations
+    return presentations + select_rows("filing_documents", base)
+
+
 def documents_to_extract(limit: int) -> list[dict]:
     if limit <= 0:
         return []
-    pending = select_rows(
-        "filing_documents",
-        {
-            "select": DOCUMENT_COLUMNS,
-            "extract_status": "eq.pending",
-            "order": DOCUMENT_ORDER,
-            "limit": str(limit),
-        },
-    )
-    retryable: list[dict] = []
+    pending = _queue({"extract_status": "eq.pending"}, limit)
+    retryable: list[dict] = [
+        row
+        for row in select_rows(
+            "filing_documents",
+            {
+                "select": DOCUMENT_COLUMNS,
+                "extract_status": "eq.error",
+                "form_type": f"eq.{PRESENTATION}",
+                "order": DOCUMENT_ORDER,
+                "limit": str(ERROR_PAGE_SIZE),
+            },
+        )
+        if is_presentation(row) and should_extract(row.get("extract_status"), row.get("extract_message"))
+    ]
     offset = 0
     while len(retryable) < limit:
         page = select_rows(
@@ -243,30 +297,30 @@ def documents_to_extract(limit: int) -> list[dict]:
     return newest_documents(pending + retryable, limit)
 
 
+def documents_to_summarize(limit: int) -> list[dict]:
+    if limit <= 0:
+        return []
+    rows = _queue({"extract_status": "eq.extracted", "summary_checked_at": "is.null"}, limit)
+    return newest_documents(rows, limit)
+
+
 def read_interval(input_tokens: int | None) -> float:
     """Seconds between the starts of two Gemini reads."""
     token_wait = (input_tokens or 0) / INPUT_TOKENS_PER_MINUTE * 60
     return min(max(READ_INTERVAL_SECONDS, token_wait), MAX_READ_INTERVAL_SECONDS)
 
 
-def download_stored(path: str) -> bytes:
-    url = f"{supabase_url()}/storage/v1/object/filings/{path}"
-    response = request_with_retries(
-        "GET",
-        url,
-        fail_label=f"Download {path}",
-        headers=headers("secret"),
-        timeout=60,
-    )
-    if not response.ok:
-        status = response.status_code
-        message = f"Download {path} failed ({status})"
+def download_stored(path: str, backend: str | None = None) -> bytes:
+    try:
+        return filing_storage.download(path, backend or filing_storage.SUPABASE)
+    except filing_storage.StorageError as error:
+        status = error.status or 0
+        message = str(error)
         if status in (408, 429) or status >= 500:
-            raise ExtractError(TEMPORARY, message)
+            raise ExtractError(TEMPORARY, message) from error
         if status in (401, 403):
-            raise ExtractError(CONFIG, message)
-        raise ExtractError(PERMANENT, message)
-    return response.content
+            raise ExtractError(CONFIG, message) from error
+        raise ExtractError(PERMANENT, message) from error
 
 
 def html_to_text(payload: bytes) -> str:
@@ -294,7 +348,9 @@ def gemini_client():
         sys.exit(f"Could not start the Gemini client: {str(error)[:300]}")
 
 
-def ask_gemini(client, document: dict, payload: bytes, usage: dict | None = None) -> dict:
+def ask_gemini(
+    client, document: dict, payload: bytes, usage: dict | None = None, summaries_only: bool = False
+) -> dict:
     import io
 
     from google.genai import types
@@ -303,7 +359,8 @@ def ask_gemini(client, document: dict, payload: bytes, usage: dict | None = None
     prompt = (
         f"Company symbol {document['company_symbol']}. Form {document.get('form_type')}. "
         f"Filed {document.get('filed_date')}. Source {document['source_url']}.\n"
-        + SCHEMA_HINT
+        + (SUMMARY_ONLY_HINT if summaries_only else SCHEMA_HINT)
+        + SUMMARY_RULES
     )
     if "pdf" in mime or (document.get("storage_path") or "").endswith(".pdf"):
         uploaded = client.files.upload(
@@ -335,6 +392,71 @@ def write_extract(table: str, rows: list[dict], on_conflict: str) -> None:
         raise
 
 
+def _text(value) -> str:
+    return " ".join(value.split()) if isinstance(value, str) else ""
+
+
+def _iso_date(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value.strip()).isoformat()
+    except ValueError:
+        return None
+
+
+def validate_summary(document: dict, parsed: dict) -> dict | None:
+    """A filing_summaries row, or None when the document has nothing useful."""
+    summary = parsed.get("summary")
+    if not isinstance(summary, dict):
+        return None
+    text = _text(summary.get("text"))
+    raw_points = summary.get("points")
+    if not text or not isinstance(raw_points, list):
+        return None
+    points: list[dict] = []
+    for item in raw_points:
+        if not isinstance(item, dict):
+            continue
+        topic = _text(item.get("topic")).lower()
+        quote = _text(item.get("quote"))
+        if not quote or topic not in SUMMARY_TOPICS:
+            continue
+        point = _text(item.get("point")) or quote
+        points.append({"topic": topic, "point": point[:500], "quote": quote[:1000]})
+        if len(points) >= MAX_SUMMARY_POINTS:
+            break
+    if not points:
+        return None
+    period_type = parsed.get("period_type")
+    return {
+        "document_id": document["id"],
+        "company_symbol": document["company_symbol"],
+        "period_end": _iso_date(parsed.get("period_end")) or _iso_date(document.get("period_end")),
+        "period_type": period_type if period_type in ("quarter", "year", "point_in_time") else None,
+        "summary": text[:1500],
+        "points": points,
+    }
+
+
+def save_summary(document: dict, parsed: dict) -> int:
+    if not isinstance(parsed, dict):
+        raise ExtractError(PERMANENT, "Gemini response is not a JSON object")
+    row = validate_summary(document, parsed)
+    if row is None:
+        return 0
+    write_extract("filing_summaries", [row], on_conflict="document_id")
+    return 1
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def mark_summary_checked(document: dict) -> None:
+    update_row("filing_documents", {"id": str(document["id"])}, {"summary_checked_at": _now()})
+
+
 def save_extract(document: dict, parsed: dict) -> int:
     if not isinstance(parsed, dict):
         raise ExtractError(PERMANENT, "Gemini response is not a JSON object")
@@ -346,6 +468,7 @@ def save_extract(document: dict, parsed: dict) -> int:
     period_type = parsed.get("period_type") or "year"
     currency = parsed.get("currency")
     written = 0
+    presentation = is_presentation(document)
     metric_rows = []
     for item in parsed.get("metrics") or []:
         metric = item.get("metric")
@@ -364,10 +487,10 @@ def save_extract(document: dict, parsed: dict) -> int:
                 "period_end": period_end,
                 "period_type": period_type if period_type in {"quarter", "year", "point_in_time"} else "year",
                 "basis": "reported",
-                "source_kind": "gemini",
+                "source_kind": "presentation" if presentation else "gemini",
                 "source_url": document["source_url"],
                 "source_quote": quote[:1000],
-                "status": "candidate",
+                "status": "narrative" if presentation else "candidate",
             }
         )
     if metric_rows:
@@ -378,7 +501,9 @@ def save_extract(document: dict, parsed: dict) -> int:
         )
         written += len(metric_rows)
 
-    for event in parsed.get("events") or []:
+    # Presentation deals stay in the summary. Writing them to company_events could
+    # overwrite a filing's event and change company_holdings.
+    for event in [] if presentation else parsed.get("events") or []:
         quote = (event.get("quote") or "").strip()
         headline = (event.get("headline") or "").strip()
         deal_key = (event.get("deal_key") or "").strip()
@@ -426,15 +551,20 @@ def save_extract(document: dict, parsed: dict) -> int:
             on_conflict="company_symbol,deal_key,status",
         )
         written += 1
+
+    try:
+        written += save_summary(document, parsed)
+    except ExtractError as error:
+        # A bad summary does not undo the numbers already saved.
+        print(f"  summary skipped {document['id']}: {error}")
     return written
 
 
 def set_status(document: dict, status: str, message: str | None = None) -> None:
-    update_row(
-        "filing_documents",
-        {"id": str(document["id"])},
-        {"extract_status": status, "extract_message": message},
-    )
+    values: dict = {"extract_status": status, "extract_message": message}
+    if status == "extracted":
+        values["summary_checked_at"] = _now()
+    update_row("filing_documents", {"id": str(document["id"])}, values)
 
 
 def extract_documents(documents: list[dict], client) -> int:
@@ -447,7 +577,7 @@ def extract_documents(documents: list[dict], client) -> int:
             continue
         usage: dict = {}
         try:
-            payload = download_stored(path)
+            payload = download_stored(path, document.get("storage_backend"))
             wait = next_read - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
@@ -480,12 +610,65 @@ def extract_documents(documents: list[dict], client) -> int:
     return written
 
 
+def summarize_documents(documents: list[dict], client) -> int:
+    """Fill in summaries for documents already extracted. Observations are not touched."""
+    written = 0
+    next_read = 0.0
+    for document in documents:
+        path = document.get("storage_path")
+        if not path:
+            mark_summary_checked(document)
+            continue
+        usage: dict = {}
+        try:
+            payload = download_stored(path, document.get("storage_backend"))
+            wait = next_read - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            started = time.monotonic()
+            try:
+                parsed = ask_gemini(client, document, payload, usage, summaries_only=True)
+            finally:
+                next_read = started + read_interval(usage.get("input_tokens"))
+            try:
+                saved = save_summary(document, parsed)
+            except ExtractError:
+                raise
+            except Exception as error:  # noqa: BLE001 — a malformed payload is this document's failure
+                raise ExtractError(PERMANENT, f"Invalid summary payload: {error}") from error
+        except Exception as error:  # noqa: BLE001 — keep going; leave extract_status alone
+            kind = classify_error(error)
+            detail = (str(error).strip() or type(error).__name__)[:400]
+            if kind == QUOTA:
+                sys.exit("Gemini quota reached. The next --summaries-only run carries on from here.")
+            if kind == CONFIG:
+                sys.exit(f"Gemini summaries stopped by a setup problem: {detail}")
+            print(f"  summary failed {document['id']}: {error_message(kind, error)}")
+            if kind != TEMPORARY:
+                mark_summary_checked(document)
+            continue
+        written += saved
+        mark_summary_checked(document)
+        print(f"  {'summarized' if saved else 'no summary'} {document['company_symbol']} {document['source_url']}")
+    return written
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Extract metrics, events, and summaries from filings")
+    parser.add_argument(
+        "--summaries-only",
+        action="store_true",
+        help="Only add summaries for documents extracted before summaries existed",
+    )
+    args = parser.parse_args()
+
     def work() -> int:
         client = gemini_client()
+        if args.summaries_only:
+            return summarize_documents(documents_to_summarize(MAX_DOCS), client)
         return extract_documents(documents_to_extract(MAX_DOCS), client)
 
-    run_job("gemini_filing_extract", work)
+    run_job("gemini_filing_summaries" if args.summaries_only else "gemini_filing_extract", work)
 
 
 if __name__ == "__main__":

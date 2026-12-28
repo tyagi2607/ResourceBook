@@ -6,22 +6,25 @@ Gemini is not asked to read the same PDF twice.
 
     python scripts/fetch_filings.py
     python scripts/fetch_filings.py --backfill
+    python scripts/fetch_filings.py --symbol XYZ
 
 Needs NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SECRET_KEY, and a declared SEC_USER_AGENT.
-The private `filings` storage bucket must exist (migration 20261222000000).
+Files go to Cloudflare R2 when the R2 settings exist, otherwise to the private
+Supabase `filings` bucket. Needs migrations 20261222000000 and 20261228000000.
 """
 
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from datetime import date, timedelta
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
+import filing_storage
 from filing_http import download_bytes, sec_get, sha256_hex
-from supabase_rest import headers, request_with_retries, run_job, select_rows, supabase_url, upsert_rows
+from filing_presentations import find_newest_presentation
+from supabase_rest import run_job, select_rows, upsert_rows
 
 WATCH_FORMS = {"10-K", "10-Q", "40-F", "20-F", "6-K", "8-K", "10-K/A", "10-Q/A", "40-F/A"}
 IR_KEYWORDS = (
@@ -94,22 +97,11 @@ def _known_documents() -> tuple[set[str], set[str]]:
         urls.update(row["source_url"] for row in rows if row.get("source_url"))
 
 
-def upload_filing(path: str, payload: bytes, content_type: str) -> None:
-    url = f"{supabase_url()}/storage/v1/object/filings/{path}"
-    response = request_with_retries(
-        "POST",
-        url,
-        fail_label=f"Upload {path}",
-        headers={
-            **headers("secret"),
-            "Content-Type": content_type or "application/octet-stream",
-            "x-upsert": "true",
-        },
-        data=payload,
-        timeout=60,
-    )
-    if not response.ok:
-        sys.exit(f"Upload {path} failed ({response.status_code}): {response.text[:300]}")
+def upload_filing(path: str, payload: bytes, content_type: str) -> str:
+    try:
+        return filing_storage.upload(path, payload, content_type)
+    except filing_storage.StorageError as error:
+        sys.exit(str(error))
 
 
 def store_document(
@@ -129,9 +121,9 @@ def store_document(
     digest = sha256_hex(payload)
     if digest in known_hashes:
         return False
-    suffix = "pdf" if "pdf" in content_type or source_url.lower().endswith(".pdf") else "html"
+    suffix = "pdf" if "pdf" in content_type or urlparse(source_url).path.lower().endswith(".pdf") else "html"
     storage_path = f"{symbol}/{digest}.{suffix}"
-    upload_filing(storage_path, payload, content_type)
+    backend = upload_filing(storage_path, payload, content_type)
     upsert_rows(
         "filing_documents",
         [
@@ -146,6 +138,7 @@ def store_document(
                 "filed_date": filed_date,
                 "content_hash": digest,
                 "storage_path": storage_path,
+                "storage_backend": backend,
                 "mime_type": content_type,
                 "extract_status": "pending",
             }
@@ -342,19 +335,74 @@ def fetch_allowlisted_sources(symbol: str, known_hashes: set[str], known_urls: s
     return stored
 
 
+def fetch_presentation(symbol: str, page_url: str, known_hashes: set[str], known_urls: set[str]) -> int:
+    """Store the newest investor presentation. Any failure here is logged and skipped."""
+    try:
+        presentation = find_newest_presentation(page_url)
+        if presentation is None:
+            print(f"  {symbol}: no presentation PDF found on {page_url}")
+            return 0
+        if presentation.url in known_urls:
+            return 0
+        payload, content_type = download_bytes(presentation.url, sec=False)
+        if not payload.lstrip()[:5].startswith(b"%PDF"):
+            print(f"  skip {symbol} presentation {presentation.url}: not a PDF ({content_type})")
+            return 0
+        stored = store_document(
+            symbol=symbol,
+            source_system="ir",
+            source_url=presentation.url,
+            payload=payload,
+            content_type="application/pdf",
+            form_type="PRESENTATION",
+            accession=None,
+            title=presentation.title[:300],
+            filed_date=presentation.dated.isoformat() if presentation.dated else None,
+            period_end=None,
+            known_hashes=known_hashes,
+        )
+    except (Exception, SystemExit) as error:  # noqa: BLE001 — presentations must not stop the run
+        print(f"  skip {symbol} presentations {page_url}: {error}")
+        return 0
+    known_urls.add(presentation.url)
+    if stored:
+        print(f"  stored {symbol} PRESENTATION {presentation.title[:80]}")
+    return int(stored)
+
+
+def filing_sources(symbol: str | None = None) -> list[dict]:
+    params = {"select": "symbol,cik,ir_index_url,sedar_search_url,presentations_url"}
+    if symbol:
+        params["symbol"] = f"eq.{symbol}"
+    sources = select_rows("company_filing_sources", params)
+    if not sources:
+        if symbol:
+            sys.exit(
+                f"{symbol} is not in company_filing_sources. Add it to data/seed/companies.csv and "
+                "data/seed/company_filing_sources.csv, then run scripts/seed_database.py."
+            )
+        sys.exit("company_filing_sources is empty. Apply the filing migration and re-seed.")
+    return sources
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download new company filings")
     parser.add_argument("--backfill", action="store_true", help="Look back about 400 days on EDGAR")
+    parser.add_argument(
+        "--symbol",
+        help="Only this companies.symbol, looking back about 400 days so a new ticker is backfilled",
+    )
     args = parser.parse_args()
-    since = date.today() - timedelta(days=BACKFILL_DAYS if args.backfill else DAILY_DAYS)
+    symbol_filter = args.symbol.strip().upper() if args.symbol else None
+    lookback = BACKFILL_DAYS if args.backfill or symbol_filter else DAILY_DAYS
+    since = date.today() - timedelta(days=lookback)
 
     def work() -> int:
-        sources = select_rows(
-            "company_filing_sources",
-            {"select": "symbol,cik,ir_index_url,sedar_search_url"},
-        )
-        if not sources:
-            sys.exit("company_filing_sources is empty. Apply the filing migration and re-seed.")
+        try:
+            print(f"New files go to {filing_storage.default_backend()} storage.")
+        except filing_storage.StorageError as error:
+            sys.exit(str(error))
+        sources = filing_sources(symbol_filter)
         known_hashes, known_urls = _known_documents()
         stored = 0
         for source in sources:
@@ -363,6 +411,10 @@ def main() -> None:
             cik = (source.get("cik") or "").strip()
             if cik:
                 stored += fetch_sec(symbol, cik, since, known_hashes, known_urls)
+            # Before IR, so a presentation linked from the news page is stored as PRESENTATION.
+            presentations_url = (source.get("presentations_url") or "").strip()
+            if presentations_url:
+                stored += fetch_presentation(symbol, presentations_url, known_hashes, known_urls)
             ir_url = (source.get("ir_index_url") or "").strip()
             if ir_url:
                 stored += fetch_ir(symbol, ir_url, known_hashes, known_urls)

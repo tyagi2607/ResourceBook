@@ -4,6 +4,7 @@ publish_fundamentals.py — promote candidate filing metrics and events after ch
 Writes accepted periods to company_fundamentals_history, updates the latest
 companies snapshot, publishes cited events, and refreshes current holdings.
 A rejected candidate does not blank the value already on the site.
+Investor presentation observations and events are never published.
 
     python scripts/publish_fundamentals.py
 """
@@ -68,6 +69,30 @@ def _prefer(rows: list[dict]) -> dict | None:
     return ranked[0]
 
 
+def _all_rows(table: str, params: dict[str, str]) -> list[dict]:
+    rows: list[dict] = []
+    last_id = 0
+    while True:
+        page = select_rows(table, {**params, "id": f"gt.{last_id}", "order": "id.asc", "limit": "1000"})
+        if not page:
+            return rows
+        rows.extend(page)
+        last_id = page[-1]["id"]
+
+
+def presentation_document_ids() -> set[int]:
+    rows = _all_rows("filing_documents", {"select": "id", "form_type": "eq.PRESENTATION"})
+    return {row["id"] for row in rows}
+
+
+def is_presentation_row(row: dict, presentation_ids: set[int]) -> bool:
+    return (
+        row.get("source_kind") == "presentation"
+        or row.get("status") == "narrative"
+        or (row.get("document_id") is not None and row.get("document_id") in presentation_ids)
+    )
+
+
 def publish_observations() -> int:
     companies = {
         row["symbol"]: row
@@ -78,20 +103,21 @@ def publish_observations() -> int:
     }
     candidates = select_rows(
         "company_metric_observations",
-        {"select": "*", "status": "eq.candidate", "order": "period_end.asc"},
+        {
+            "select": "*",
+            "status": "eq.candidate",
+            "source_kind": "neq.presentation",
+            "order": "period_end.asc",
+        },
     )
-    documents = {
-        row["id"]: row
-        for row in select_rows("filing_documents", {"select": "id,form_type"})
-    }
+    presentation_ids = presentation_document_ids()
 
     accepted: list[dict] = []
     for row in candidates:
+        if is_presentation_row(row, presentation_ids):
+            continue
         metric = row["metric"]
         value = float(row["value"])
-        form = None
-        if row.get("document_id"):
-            form = (documents.get(row["document_id"]) or {}).get("form_type")
         reason = None
         if not citation_ok(row.get("source_url"), row.get("source_quote"), row.get("period_end")):
             reason = "missing citation, quote, or period"
@@ -284,8 +310,12 @@ def _update_royalty_rows(winners: list[dict]) -> None:
 
 def publish_events() -> int:
     events = select_rows("company_events", {"select": "*", "publish_status": "eq.candidate"})
+    presentation_ids = presentation_document_ids()
     published = 0
     for event in events:
+        if event.get("document_id") is not None and event["document_id"] in presentation_ids:
+            update_row("company_events", {"id": str(event["id"])}, {"publish_status": "rejected"})
+            continue
         if not citation_ok(event.get("source_url"), event.get("source_quote"), event.get("announced_date") or event.get("closed_date")):
             update_row(
                 "company_events",
