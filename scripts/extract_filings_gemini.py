@@ -2,8 +2,9 @@
 extract_filings_gemini.py — read pending filings and write candidate metrics and events.
 
 Uses GEMINI_API_KEY. The model must return null rather than estimate, and every
-number needs a quote. A missing key or a quota error stops this job and leaves
-already published fundamentals unchanged.
+number needs a quote. A missing key, a bad key or model, or a quota error stops
+this job, leaves that document pending, and leaves already published
+fundamentals unchanged. Temporary failures are retried on the next run.
 
     python scripts/extract_filings_gemini.py
 """
@@ -14,6 +15,7 @@ import json
 import os
 import re
 import sys
+import time
 
 from supabase_rest import (
     headers,
@@ -25,8 +27,54 @@ from supabase_rest import (
     upsert_rows,
 )
 
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 MAX_DOCS = int(os.environ.get("GEMINI_MAX_DOCS", "40"))
+# Free Flash-Lite allows about 15 requests and 250,000 input tokens a minute.
+# One read every 10 seconds is at most 6 a minute and about 7 minutes for 40 documents.
+READ_INTERVAL_SECONDS = 10.0
+MAX_READ_INTERVAL_SECONDS = 20.0
+INPUT_TOKENS_PER_MINUTE = 200_000
+GEMINI_TIMEOUT_MS = 120_000
+
+DOCUMENT_COLUMNS = (
+    "id,company_symbol,source_url,form_type,filed_date,storage_path,mime_type,extract_status,extract_message"
+)
+DOCUMENT_ORDER = "filed_date.desc.nullslast,id.desc"
+ERROR_PAGE_SIZE = 200
+
+RETRYABLE_PREFIX = "retryable: "
+PERMANENT_PREFIX = "permanent: "
+
+QUOTA = "quota"
+TEMPORARY = "temporary"
+CONFIG = "config"
+PERMANENT = "permanent"
+
+# Only numbers written as an HTTP status count, so "column 500" or "1500" do not.
+_HTTP_STATUS_PATTERNS = (
+    re.compile(r"^\s*([45]\d\d)(?:\s*$|\s+[A-Z]|\s*[:.\-])"),
+    re.compile(
+        r"(?i)\b(?:http(?:/\d(?:\.\d)?)?|status(?:[_ ]?code)?|error[_ ]?code|code|failed)"
+        r"[\"']?\s*[:=(]?\s*([45]\d\d)(?![\d.])"
+    ),
+    re.compile(
+        r"(?i)(?<![\w.])([45]\d\d)\s+(?:too many requests|request timeout|internal server error|"
+        r"bad gateway|service unavailable|gateway time-?out|server error|client error|"
+        r"resource_exhausted|unavailable|deadline_exceeded|internal)\b"
+    ),
+)
+_TIMEOUT_PATTERN = re.compile(r"(?i)\b(?:time[d]?[ _-]?out|timeout|deadline[_ ]exceeded|readtimeout|connecttimeout)")
+_TRANSIENT_STATUS_PATTERN = re.compile(r"\b(?:UNAVAILABLE|DEADLINE_EXCEEDED)\b")
+_CONFIG_PATTERN = re.compile(
+    r"(?i)api[_ ]key[_ ](?:not valid|invalid|expired)|invalid api key|API_KEY_INVALID|API_KEY_EXPIRED|"
+    r"\bUNAUTHENTICATED\b|\bPERMISSION_DENIED\b|\bFAILED_PRECONDITION\b|"
+    r"user location is not supported|models/[\w.-]+ is not found|is not found for API version|"
+    r"model .{0,80}(?:not found|not supported|no longer available|does not exist)|"
+    r"unexpected model name format"
+)
+_TRANSPORT_ERRORS = {"TimeoutException", "TransportError", "NetworkError", "RemoteProtocolError"}
+_SCHEMA_ERROR_PATTERN = re.compile(r"\b(?:PGRST2\d\d|42P01|42703|42501|42P10)\b")
+_UPSERT_FAILURE = re.compile(r"Upsert into \w+ failed \((\d{3})\): (.*)", re.S)
 
 SCHEMA_HINT = """
 Return JSON only with this shape:
@@ -74,6 +122,133 @@ Rules:
 """
 
 
+class ExtractError(Exception):
+    """A failure whose kind is already known."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+def http_status(message: str) -> int | None:
+    for pattern in _HTTP_STATUS_PATTERNS:
+        match = pattern.search(message)
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _kind_for_status(status: int, message: str) -> str | None:
+    if status in (402, 429):
+        return QUOTA
+    if status == 408 or 500 <= status <= 599:
+        return TEMPORARY
+    if status in (401, 403) or _CONFIG_PATTERN.search(message):
+        return CONFIG
+    if status == 404 and re.search(r"(?i)\bmodels?\b", message):
+        return CONFIG
+    return None
+
+
+def _kind_for_message(message: str) -> str:
+    if "RESOURCE_EXHAUSTED" in message:
+        return QUOTA
+    status = http_status(message)
+    if status is not None:
+        return _kind_for_status(status, message) or PERMANENT
+    if _CONFIG_PATTERN.search(message):
+        return CONFIG
+    if _TIMEOUT_PATTERN.search(message) or _TRANSIENT_STATUS_PATTERN.search(message):
+        return TEMPORARY
+    return PERMANENT
+
+
+def classify_error(error: BaseException) -> str:
+    if isinstance(error, ExtractError):
+        return error.kind
+    if isinstance(error, json.JSONDecodeError):
+        return PERMANENT
+    message = str(error)
+    status = getattr(error, "code", None)
+    if isinstance(status, int) and 400 <= status <= 599:
+        if getattr(error, "status", None) == "RESOURCE_EXHAUSTED":
+            return QUOTA
+        return _kind_for_status(status, message) or PERMANENT
+    if isinstance(error, (TimeoutError, ConnectionError)):
+        return TEMPORARY
+    if any(cls.__name__ in _TRANSPORT_ERRORS for cls in type(error).__mro__):
+        return TEMPORARY
+    return _kind_for_message(message)
+
+
+def error_message(kind: str, error: BaseException) -> str:
+    text = str(error).strip() or type(error).__name__
+    prefix = RETRYABLE_PREFIX if kind == TEMPORARY else PERMANENT_PREFIX
+    return f"{prefix}{text}"[:400]
+
+
+def should_extract(status: str | None, message: str | None = None) -> bool:
+    """Pending documents, and errors left by a quota or temporary failure."""
+    if status == "pending":
+        return True
+    if status != "error" or not message:
+        return False
+    if message.startswith(RETRYABLE_PREFIX):
+        return True
+    if message.startswith(PERMANENT_PREFIX):
+        return False
+    return _kind_for_message(message) in (QUOTA, TEMPORARY)
+
+
+def newest_documents(documents: list[dict], limit: int) -> list[dict]:
+    ordered = sorted(
+        documents,
+        key=lambda row: (row.get("filed_date") or "", row.get("id") or 0),
+        reverse=True,
+    )
+    return ordered[: max(limit, 0)]
+
+
+def documents_to_extract(limit: int) -> list[dict]:
+    if limit <= 0:
+        return []
+    pending = select_rows(
+        "filing_documents",
+        {
+            "select": DOCUMENT_COLUMNS,
+            "extract_status": "eq.pending",
+            "order": DOCUMENT_ORDER,
+            "limit": str(limit),
+        },
+    )
+    retryable: list[dict] = []
+    offset = 0
+    while len(retryable) < limit:
+        page = select_rows(
+            "filing_documents",
+            {
+                "select": DOCUMENT_COLUMNS,
+                "extract_status": "eq.error",
+                "order": DOCUMENT_ORDER,
+                "limit": str(ERROR_PAGE_SIZE),
+                "offset": str(offset),
+            },
+        )
+        if not page:
+            break
+        offset += len(page)
+        retryable.extend(
+            row for row in page if should_extract(row.get("extract_status"), row.get("extract_message"))
+        )
+    return newest_documents(pending + retryable, limit)
+
+
+def read_interval(input_tokens: int | None) -> float:
+    """Seconds between the starts of two Gemini reads."""
+    token_wait = (input_tokens or 0) / INPUT_TOKENS_PER_MINUTE * 60
+    return min(max(READ_INTERVAL_SECONDS, token_wait), MAX_READ_INTERVAL_SECONDS)
+
+
 def download_stored(path: str) -> bytes:
     url = f"{supabase_url()}/storage/v1/object/filings/{path}"
     response = request_with_retries(
@@ -84,7 +259,13 @@ def download_stored(path: str) -> bytes:
         timeout=60,
     )
     if not response.ok:
-        raise RuntimeError(f"Download {path} failed ({response.status_code})")
+        status = response.status_code
+        message = f"Download {path} failed ({status})"
+        if status in (408, 429) or status >= 500:
+            raise ExtractError(TEMPORARY, message)
+        if status in (401, 403):
+            raise ExtractError(CONFIG, message)
+        raise ExtractError(PERMANENT, message)
     return response.content
 
 
@@ -96,16 +277,28 @@ def html_to_text(payload: bytes) -> str:
     return text[:120_000]
 
 
-def ask_gemini(document: dict, payload: bytes) -> dict:
+def gemini_client():
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         sys.exit("Missing GEMINI_API_KEY. Add it to .env.local or the Actions secret.")
+    try:
+        from google import genai
+        from google.genai import types
+
+        http_options: dict = {"timeout": GEMINI_TIMEOUT_MS}
+        if hasattr(types, "HttpRetryOptions"):
+            # One attempt only: a 429 must stop this job instead of being retried.
+            http_options["retry_options"] = {"attempts": 1}
+        return genai.Client(api_key=api_key, http_options=http_options)
+    except Exception as error:  # noqa: BLE001 — setup problems affect every document
+        sys.exit(f"Could not start the Gemini client: {str(error)[:300]}")
+
+
+def ask_gemini(client, document: dict, payload: bytes, usage: dict | None = None) -> dict:
     import io
 
-    from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=api_key)
     mime = document.get("mime_type") or ""
     prompt = (
         f"Company symbol {document['company_symbol']}. Form {document.get('form_type')}. "
@@ -125,11 +318,30 @@ def ask_gemini(document: dict, payload: bytes) -> dict:
         contents=contents,
         config={"response_mime_type": "application/json"},
     )
+    if usage is not None:
+        usage["input_tokens"] = getattr(getattr(response, "usage_metadata", None), "prompt_token_count", None)
     text = response.text or ""
     return json.loads(text)
 
 
+def write_extract(table: str, rows: list[dict], on_conflict: str) -> None:
+    """Upsert, turning a rejected payload into a failure of this document only."""
+    try:
+        upsert_rows(table, rows, on_conflict=on_conflict)
+    except SystemExit as error:
+        match = _UPSERT_FAILURE.match(str(error))
+        if match and int(match.group(1)) in (400, 409, 422) and not _SCHEMA_ERROR_PATTERN.search(match.group(2)):
+            raise ExtractError(PERMANENT, str(error)) from error
+        raise
+
+
 def save_extract(document: dict, parsed: dict) -> int:
+    if not isinstance(parsed, dict):
+        raise ExtractError(PERMANENT, "Gemini response is not a JSON object")
+    for key in ("metrics", "events"):
+        items = parsed.get(key) or []
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise ExtractError(PERMANENT, f"Gemini response field {key} is not a list of objects")
     period_end = parsed.get("period_end")
     period_type = parsed.get("period_type") or "year"
     currency = parsed.get("currency")
@@ -159,7 +371,7 @@ def save_extract(document: dict, parsed: dict) -> int:
             }
         )
     if metric_rows:
-        upsert_rows(
+        write_extract(
             "company_metric_observations",
             metric_rows,
             on_conflict="company_symbol,metric,period_end,period_type,source_kind,document_id",
@@ -184,7 +396,7 @@ def save_extract(document: dict, parsed: dict) -> int:
             "other",
         }:
             event_type = "other"
-        upsert_rows(
+        write_extract(
             "company_events",
             [
                 {
@@ -217,50 +429,61 @@ def save_extract(document: dict, parsed: dict) -> int:
     return written
 
 
+def set_status(document: dict, status: str, message: str | None = None) -> None:
+    update_row(
+        "filing_documents",
+        {"id": str(document["id"])},
+        {"extract_status": status, "extract_message": message},
+    )
+
+
+def extract_documents(documents: list[dict], client) -> int:
+    written = 0
+    next_read = 0.0
+    for document in documents:
+        path = document.get("storage_path")
+        if not path:
+            set_status(document, "error", f"{PERMANENT_PREFIX}missing storage path")
+            continue
+        usage: dict = {}
+        try:
+            payload = download_stored(path)
+            wait = next_read - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            started = time.monotonic()
+            try:
+                parsed = ask_gemini(client, document, payload, usage)
+            finally:
+                next_read = started + read_interval(usage.get("input_tokens"))
+            try:
+                written += save_extract(document, parsed)
+            except ExtractError:
+                raise
+            except Exception as error:  # noqa: BLE001 — a malformed payload is this document's failure
+                raise ExtractError(PERMANENT, f"Invalid extract payload: {error}") from error
+        except Exception as error:  # noqa: BLE001 — keep going; leave this document marked
+            kind = classify_error(error)
+            detail = (str(error).strip() or type(error).__name__)[:400]
+            if kind == QUOTA:
+                set_status(document, "pending", detail)
+                sys.exit("Gemini quota reached. Published fundamentals were left unchanged.")
+            if kind == CONFIG:
+                set_status(document, "pending", detail)
+                sys.exit(f"Gemini extract stopped by a setup problem: {detail}")
+            message = error_message(kind, error)
+            print(f"  extract failed {document['id']}: {message}")
+            set_status(document, "error", message)
+            continue
+        set_status(document, "extracted")
+        print(f"  extracted {document['company_symbol']} {document['source_url']}")
+    return written
+
+
 def main() -> None:
     def work() -> int:
-        pending = select_rows(
-            "filing_documents",
-            {
-                "select": "id,company_symbol,source_url,form_type,filed_date,storage_path,mime_type,extract_status",
-                "extract_status": "eq.pending",
-                "order": "filed_date.desc.nullslast",
-                "limit": str(MAX_DOCS),
-            },
-        )
-        written = 0
-        for document in pending:
-            path = document.get("storage_path")
-            if not path:
-                update_row(
-                    "filing_documents",
-                    {"id": str(document["id"])},
-                    {"extract_status": "error", "extract_message": "missing storage path"},
-                )
-                continue
-            try:
-                payload = download_stored(path)
-                parsed = ask_gemini(document, payload)
-                written += save_extract(document, parsed)
-                update_row(
-                    "filing_documents",
-                    {"id": str(document["id"])},
-                    {"extract_status": "extracted", "extract_message": None},
-                )
-                print(f"  extracted {document['company_symbol']} {document['source_url']}")
-            except SystemExit:
-                raise
-            except Exception as error:  # noqa: BLE001 — keep going; leave this document marked
-                message = str(error)[:400]
-                print(f"  extract failed {document['id']}: {message}")
-                update_row(
-                    "filing_documents",
-                    {"id": str(document["id"])},
-                    {"extract_status": "error", "extract_message": message},
-                )
-                if "429" in message or "RESOURCE_EXHAUSTED" in message:
-                    sys.exit("Gemini quota reached. Published fundamentals were left unchanged.")
-        return written
+        client = gemini_client()
+        return extract_documents(documents_to_extract(MAX_DOCS), client)
 
     run_job("gemini_filing_extract", work)
 

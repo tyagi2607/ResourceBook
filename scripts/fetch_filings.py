@@ -72,14 +72,26 @@ class _LinkParser(HTMLParser):
             self._text = []
 
 
-def _known_hashes() -> set[str]:
-    rows = select_rows("filing_documents", {"select": "content_hash"})
-    return {row["content_hash"] for row in rows if row.get("content_hash")}
-
-
-def _known_urls() -> set[str]:
-    rows = select_rows("filing_documents", {"select": "source_url"})
-    return {row["source_url"] for row in rows if row.get("source_url")}
+def _known_documents() -> tuple[set[str], set[str]]:
+    """Every stored content hash and URL, read in pages past the REST row limit."""
+    hashes: set[str] = set()
+    urls: set[str] = set()
+    offset = 0
+    while True:
+        rows = select_rows(
+            "filing_documents",
+            {
+                "select": "content_hash,source_url",
+                "order": "id.asc",
+                "limit": "1000",
+                "offset": str(offset),
+            },
+        )
+        if not rows:
+            return hashes, urls
+        offset += len(rows)
+        hashes.update(row["content_hash"] for row in rows if row.get("content_hash"))
+        urls.update(row["source_url"] for row in rows if row.get("source_url"))
 
 
 def upload_filing(path: str, payload: bytes, content_type: str) -> None:
@@ -139,6 +151,7 @@ def store_document(
             }
         ],
         on_conflict="company_symbol,source_url",
+        ignore_duplicates=True,
     )
     known_hashes.add(digest)
     return True
@@ -217,6 +230,7 @@ def fetch_sec(symbol: str, cik: str, since: date, known_hashes: set[str], known_
             except Exception as error:  # noqa: BLE001 — one bad exhibit must not stop the company
                 print(f"  skip {symbol} {url}: {error}")
                 continue
+            known_urls.add(url)
             if store_document(
                 symbol=symbol,
                 source_system="sec",
@@ -231,7 +245,6 @@ def fetch_sec(symbol: str, cik: str, since: date, known_hashes: set[str], known_
                 known_hashes=known_hashes,
             ):
                 stored += 1
-                known_urls.add(url)
                 print(f"  stored {symbol} {filing['form']} {name}")
     return stored
 
@@ -276,6 +289,7 @@ def fetch_ir(symbol: str, index_url: str, known_hashes: set[str], known_urls: se
         # HTML news pages are kept only when they look like a release; PDFs always.
         if "pdf" not in content_type and not url.lower().endswith(".pdf") and len(payload) < 1500:
             continue
+        known_urls.add(url)
         if store_document(
             symbol=symbol,
             source_system="ir",
@@ -290,7 +304,6 @@ def fetch_ir(symbol: str, index_url: str, known_hashes: set[str], known_urls: se
             known_hashes=known_hashes,
         ):
             stored += 1
-            known_urls.add(url)
             print(f"  stored {symbol} IR {title[:80]}")
     return stored
 
@@ -311,6 +324,7 @@ def fetch_allowlisted_sources(symbol: str, known_hashes: set[str], known_urls: s
         except Exception as error:  # noqa: BLE001
             print(f"  skip {symbol} source {url}: {error}")
             continue
+        known_urls.add(url)
         if store_document(
             symbol=symbol,
             source_system="sedar" if "sedar" in url else "ir",
@@ -325,7 +339,6 @@ def fetch_allowlisted_sources(symbol: str, known_hashes: set[str], known_urls: s
             known_hashes=known_hashes,
         ):
             stored += 1
-            known_urls.add(url)
     return stored
 
 
@@ -342,8 +355,7 @@ def main() -> None:
         )
         if not sources:
             sys.exit("company_filing_sources is empty. Apply the filing migration and re-seed.")
-        known_hashes = _known_hashes()
-        known_urls = _known_urls()
+        known_hashes, known_urls = _known_documents()
         stored = 0
         for source in sources:
             symbol = source["symbol"]

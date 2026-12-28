@@ -39,6 +39,24 @@ On Windows, run them with the project's virtual environment, e.g.
   rules now skip don't linger.
 - All jobs are **safe to re-run**: they upsert (insert or update) on each table's key.
 
+### Gemini filing extracts and resuming
+
+`extract_filings_gemini.py` reads up to 40 stored filings per run with `gemini-3.5-flash-lite`,
+newest first. It spaces reads at least 10 seconds apart to stay under the per-minute limit.
+
+- Each run picks up `pending` documents and `error` documents whose `extract_message` records a
+  quota or temporary failure (`429`, `RESOURCE_EXHAUSTED`, a timeout, or a 5xx server error).
+  Temporary failures from this job are stored with a `retryable:` prefix.
+- When Gemini reports that the quota is used up, that document stays `pending` and the job
+  stops. Extracts already saved in that run are kept, and the next run carries on from there.
+- An invalid API key or unknown model also stops the job and leaves the document `pending`.
+- A document that cannot be parsed or saved is marked `error` with a `permanent:` prefix and is
+  not retried automatically. Set its `extract_status` back to `pending` to try it again.
+- The daily Gemini limit resets at **midnight Pacific time**.
+
+`fetch_filings.py` skips URLs it already knows and files whose contents are already stored, and
+it never sets an existing document back to `pending`.
+
 ## Every run is logged
 
 Each script ends by writing one row to `data_refresh_log`:
