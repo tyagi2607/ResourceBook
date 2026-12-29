@@ -180,8 +180,12 @@ def ensure_supabase_awake(deadline_seconds: float = _WAKE_DEADLINE_SECONDS) -> N
         time.sleep(wait)
 
 
-def upsert_rows(table: str, rows: list[dict], on_conflict: str) -> None:
-    """Insert rows, or update them if a row with the same key already exists."""
+def upsert_rows(table: str, rows: list[dict], on_conflict: str, ignore_duplicates: bool = False) -> None:
+    """Insert rows, or update them if a row with the same key already exists.
+
+    With ignore_duplicates, an existing row is left as it is.
+    """
+    resolution = "ignore-duplicates" if ignore_duplicates else "merge-duplicates"
     response = request_with_retries(
         "POST",
         table_url(table),
@@ -189,7 +193,7 @@ def upsert_rows(table: str, rows: list[dict], on_conflict: str) -> None:
         params={"on_conflict": on_conflict},
         headers={
             **headers("secret"),
-            "Prefer": "resolution=merge-duplicates,return=minimal",
+            "Prefer": f"resolution={resolution},return=minimal",
         },
         json=rows,
         timeout=30,

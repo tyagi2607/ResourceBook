@@ -8,6 +8,9 @@
 #   GEMINI_API_KEY   Google AI Studio key
 #   SEC_USER_AGENT   declared User-Agent for data.sec.gov, e.g.
 #                    "ResourceBook filing watch (contact: you@example.com)"
+#   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET
+#                    Cloudflare R2 bucket for filing files. Leave all four unset
+#                    to keep using Supabase Storage.
 
 name: Data refresh (filings)
 
@@ -25,6 +28,10 @@ jobs:
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

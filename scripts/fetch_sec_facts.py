@@ -2,7 +2,8 @@
 fetch_sec_facts.py — cash, debt, shares, earnings, operating cash flow, and capex
 from the free SEC company-facts feed.
 
-Writes candidate rows to company_metric_observations. Missing tags are left for
+Writes candidate rows to company_metric_observations. Unchanged facts are left
+alone, and a restated value replaces its old row with a new candidate. Missing tags are left for
 the Gemini filing extract. Year-to-date cash-flow facts are stored, and a
 standalone quarter is derived when the prior year-to-date fact exists.
 
@@ -11,11 +12,13 @@ standalone quarter is derived when the prior year-to-date fact exists.
 
 from __future__ import annotations
 
+import re
 import sys
+from decimal import Decimal
 
 from filing_http import sec_get
 from filing_periods import derive_standalone_quarters, period_type_for_span
-from supabase_rest import delete_rows, run_job, select_rows
+from supabase_rest import delete_rows, headers, request_with_retries, run_job, select_rows, table_url
 
 # metric -> list of (taxonomy, tag, unit, scale). Scale converts the raw fact
 # into the unit the observation stores.
@@ -131,8 +134,15 @@ def observations_from_facts(symbol: str, cik: str, companyfacts: dict) -> list[d
                 }
             )
         if metric in FLOW_METRICS:
-            ytd = [row for row in prepared if row["period_type"] == "ytd"]
-            prepared.extend(derive_standalone_quarters(ytd))
+            latest_ytd: dict[tuple, dict] = {}
+            for row in prepared:
+                if row["period_type"] != "ytd":
+                    continue
+                key = (row["period_start"], row["period_end"])
+                prior = latest_ytd.get(key)
+                if prior is None or (row.get("filed") or "") > (prior.get("filed") or ""):
+                    latest_ytd[key] = row
+            prepared.extend(derive_standalone_quarters(list(latest_ytd.values())))
         for row in prepared:
             observations.append(
                 {
@@ -154,6 +164,99 @@ def observations_from_facts(symbol: str, cik: str, companyfacts: dict) -> list[d
     return observations
 
 
+PAGE_SIZE = 1000
+_FILED_PATTERN = re.compile(r"filed (\d{4}-\d{2}-\d{2})")
+
+
+def fact_key(row: dict) -> tuple:
+    """The columns of company_metric_observations_xbrl_uidx."""
+    return (row["company_symbol"], row["metric"], row["period_end"], row["period_type"], row["source_kind"])
+
+
+def _filed_on(row: dict) -> str:
+    match = _FILED_PATTERN.search(row.get("source_quote") or "")
+    return match.group(1) if match else ""
+
+
+def _preference(row: dict) -> tuple:
+    # A figure the company reported beats one derived from year-to-date totals.
+    return (row.get("basis") != "derived_from_ytd", _filed_on(row))
+
+
+def dedupe_facts(rows: list[dict]) -> list[dict]:
+    """One row per unique-index key, keeping the best version of each fact."""
+    chosen: dict[tuple, dict] = {}
+    for row in rows:
+        key = fact_key(row)
+        prior = chosen.get(key)
+        if prior is None or _preference(row) > _preference(prior):
+            chosen[key] = row
+    return list(chosen.values())
+
+
+def _stored_value(value) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal("0.000001"))
+
+
+def plan_fact_writes(rows: list[dict], existing: list[dict]) -> tuple[list[dict], list[int]]:
+    """Return the candidate rows to insert and the ids of restated rows to remove."""
+    stored = {fact_key(row): row for row in existing}
+    inserts: list[dict] = []
+    replaced: list[int] = []
+    for row in dedupe_facts(rows):
+        prior = stored.get(fact_key(row))
+        if prior is not None:
+            if _stored_value(prior["value"]) == _stored_value(row["value"]):
+                continue
+            replaced.append(prior["id"])
+        inserts.append({**row, "status": "candidate"})
+    return inserts, replaced
+
+
+def existing_facts(symbol: str) -> list[dict]:
+    rows: list[dict] = []
+    last_id = 0
+    while True:
+        page = select_rows(
+            "company_metric_observations",
+            {
+                "select": "id,company_symbol,metric,period_end,period_type,source_kind,value",
+                "company_symbol": f"eq.{symbol}",
+                "source_kind": "eq.sec_xbrl",
+                "document_id": "is.null",
+                "id": f"gt.{last_id}",
+                "order": "id.asc",
+                "limit": str(PAGE_SIZE),
+            },
+        )
+        if not page:
+            return rows
+        rows.extend(page)
+        last_id = page[-1]["id"]
+
+
+def write_facts(symbol: str, rows: list[dict]) -> int:
+    inserts, replaced = plan_fact_writes(rows, existing_facts(symbol))
+    for start in range(0, len(replaced), 200):
+        ids = ",".join(str(row_id) for row_id in replaced[start : start + 200])
+        delete_rows("company_metric_observations", {"id": f"in.({ids})"})
+    # Plain insert. The XBRL unique index is partial (document_id is null),
+    # which PostgREST upsert cannot target.
+    for start in range(0, len(inserts), 500):
+        response = request_with_retries(
+            "POST",
+            table_url("company_metric_observations"),
+            fail_label="Insert SEC observations",
+            headers={**headers("secret"), "Prefer": "return=minimal"},
+            json=inserts[start : start + 500],
+            timeout=30,
+        )
+        if not response.ok:
+            sys.exit(f"Insert SEC observations failed ({response.status_code}): {response.text[:300]}")
+    print(f"{symbol}: {len(inserts)} new or restated SEC facts ({len(replaced)} restated)")
+    return len(inserts)
+
+
 def main() -> None:
     def work() -> int:
         sources = select_rows("company_filing_sources", {"select": "symbol,cik"})
@@ -170,38 +273,12 @@ def main() -> None:
                 print(f"{symbol}: companyfacts HTTP {response.status_code}")
                 continue
             rows = observations_from_facts(symbol, padded, response.json())
-            # Keep the newest few years so the table does not grow without bound
-            # on every run. Upsert key includes period and source.
+            # Keep the newest few years so the table does not grow without bound.
             rows = [row for row in rows if row["period_end"] >= "2023-01-01"]
             if not rows:
                 print(f"{symbol}: no mapped facts")
                 continue
-            delete_rows(
-                "company_metric_observations",
-                {
-                    "company_symbol": f"eq.{symbol}",
-                    "source_kind": "eq.sec_xbrl",
-                    "status": "eq.candidate",
-                },
-            )
-            # Plain insert after deleting prior candidates. The XBRL unique
-            # index is partial (document_id is null), which PostgREST upsert
-            # cannot target.
-            from supabase_rest import headers, request_with_retries, table_url
-
-            for start in range(0, len(rows), 500):
-                response = request_with_retries(
-                    "POST",
-                    table_url("company_metric_observations"),
-                    fail_label="Insert SEC observations",
-                    headers={**headers("secret"), "Prefer": "return=minimal"},
-                    json=rows[start : start + 500],
-                    timeout=30,
-                )
-                if not response.ok:
-                    sys.exit(f"Insert SEC observations failed ({response.status_code}): {response.text[:300]}")
-            written += len(rows)
-            print(f"{symbol}: {len(rows)} SEC fact observations")
+            written += write_facts(symbol, rows)
         if written == 0:
             print("No SEC facts written.")
         return written
